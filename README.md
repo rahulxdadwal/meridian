@@ -1,10 +1,22 @@
 # Meridian
 
+[Meridian v1.1.0](https://github.com/rahulxdadwal/meridian/releases/tag/v1.1.0) · [Portfolio case study](https://rahulxdadwal.github.io/portfolio/meridian.html)
+
 **Search your saved research by meaning, then explore related sources on a map.**
 
 Meridian is a Chrome extension for the moment you remember an idea but forget which paper or tab it came from. It indexes webpages, PDFs, Markdown and snippets on your device. You can search saved material offline without an account or API key.
 
-**[Download v1.1.0 for Chrome](https://github.com/rahulxdadwal/meridian/releases/download/v1.1.0/meridian-v1.1.0.zip)** · [Installation](#install-in-chrome) · [Build from source](#build-from-source) · [Release notes](https://github.com/rahulxdadwal/meridian/releases/tag/v1.1.0)
+**[Download v1.1.0 for Chrome](https://github.com/rahulxdadwal/meridian/releases/download/v1.1.0/meridian-v1.1.0.zip)** · [Installation](#install-in-chrome) · [Build from source](#build-from-source)
+
+![Meridian v1.1.0 spatial map with four research notes and controls to reorganize, zoom and reset the view.](assets/meridian-map.png)
+
+### What changed in v1.1.0
+
+- **PDF import** reads compressed PDFs locally and preserves page references.
+- **Reorganize Map** uses UMAP for four or more sources and keeps pinned cards in place.
+- **Storage cleanup** removes unpinned previews older than seven days when you open the workspace.
+
+## From a question to a source
 
 ![Meridian ranks Network partitions, Replication logs and Leader elections for a question about replacing a failed leader.](assets/semantic-search.png)
 
@@ -32,6 +44,10 @@ Open **Intent Search** and ask *How does a cluster choose a new leader after a f
 | --- | --- | --- |
 | Short notes, snippets or bookmarks | Lightweight | Compares your query with a single vector representing each document. |
 | Papers, articles or long notes | Deep Focus | Searches overlapping passages so a relevant section can surface even when the rest of the document covers other topics. |
+
+![The Network partitions result open in the passage inspector beside the search results.](assets/meridian-detail.png)
+
+Use **Structured Blocks** to read the extracted text or **Deep Focus Chunks** to see the passages indexed for search. Select **Pin Card** to keep the source in place on the map.
 
 ## Explore the map
 
