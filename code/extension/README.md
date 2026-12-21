@@ -22,9 +22,13 @@ Model files, runtime copies, dependencies, build output, caches and test output 
 
 Open chrome://extensions, enable Developer mode, choose Load unpacked and select the built dist directory. Open Meridian from the extension toolbar.
 
-1. Capture a tab or import Markdown, HTML, text or a PDF with selectable text. Scans require OCR first.
-2. Search by concept and inspect the matching passages. Pin cards to keep their positions during reorganization.
-3. Export the workspace as JSON for restoration or save an HTML archive for reading.
+1. Right-click a web page or the Meridian toolbar icon and choose **Save page to Meridian map**. The current page stays open while Meridian extracts text and indexes it locally. A brief message confirms the save or tells you the URL is already on your map. Click the toolbar icon normally to open the map.
+2. Use **Add source** for deep indexing, a URL, Markdown, HTML, text or a PDF with selectable text. Scans require OCR first.
+3. Follow the lines between related sources. Click a card’s link count or open **Related** in the reader to see the closest matches. Use the map’s link count to switch between **Broad**, **Balanced** (default), and **Strong**. Each source contributes up to three matches. Meridian compares meaning and shared terms across titles, headings, and body text. Direct references, views of the same resource, specific URL sections, and matching distinctive titles take priority across all sites. The strength control filters topic matches. Open **Related** to see why two sources are linked.
+4. Search by concept and inspect the matching passages. Pin cards to keep their positions during reorganization.
+5. Export the workspace as JSON for restoration or save an HTML archive for reading.
+
+Meridian checks existing and new sources locally. New web captures keep lookup keys for up to 256 article links without opening their destinations. Older captures still match on their saved text, visible URLs and titles. Links hidden behind anchor text in older captures require a fresh capture to be detected.
 
 PDF.js runs locally. The layout worker uses UMAP for four or more cards and circular placement for smaller sets, followed by spring relaxation. On startup, Meridian removes unpinned previews older than seven days from OPFS and IndexedDB. This leaves document text and embeddings intact.
 
