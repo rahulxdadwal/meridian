@@ -326,3 +326,95 @@ test('two saved profile tabs link across reloads even with dissimilar bodies and
     await context.close();
   }
 });
+
+test('restored PDF, notes, snippet and web sources connect from saved headings and citations without reindexing', async () => {
+  const path = resolve(process.env.MERIDIAN_TEST_BUILD ?? 'dist');
+  const context = await chromium.launchPersistentContext('', {
+    channel: 'chromium',
+    headless: true,
+    args: [`--disable-extensions-except=${path}`, `--load-extension=${path}`],
+  });
+  try {
+    await context.setOffline(true);
+    const worker =
+      context.serviceWorkers()[0] ??
+      (await context.waitForEvent('serviceworker'));
+    const page = await context.newPage();
+    await page.goto(new URL('/index.html', worker.url()).href);
+    await expect(page.getByText('Start your research map')).toBeVisible();
+    const documents = [
+      {
+        id: 'pdf',
+        sourceType: 'pdf',
+        title: 'Document',
+        text: '',
+        blocks: [{ kind: 'heading', text: 'Torque calibration' }],
+      },
+      {
+        id: 'script',
+        sourceType: 'snippet',
+        title: 'Code Snippet',
+        text: 'torque_calibration()',
+        blocks: [],
+      },
+      {
+        id: 'notes',
+        sourceType: 'markdown',
+        title: 'Reading list',
+        text: '[Original](https://lab.example/studies/42#results)',
+        blocks: [],
+      },
+      {
+        id: 'web',
+        sourceType: 'webpage',
+        title: 'Alpine plants',
+        text: 'Meadow vegetation',
+        sourceUrl: 'https://lab.example/studies/42',
+        blocks: [],
+      },
+      {
+        id: 'unrelated',
+        sourceType: 'webpage',
+        title: 'Classical music',
+        text: 'Cello concertos',
+        sourceUrl: 'https://lab.example/studies/9',
+        blocks: [],
+      },
+    ];
+    const canvasItems = documents.map((doc, i) => ({
+      ...doc,
+      excerpt: doc.text,
+      status: 'ready',
+      pinned: false,
+      position: { x: (i % 2) * 350, y: Math.floor(i / 2) * 210 },
+    }));
+    await page.locator('input[accept^=".json"]').setInputFiles({
+      name: 'mixed.json',
+      mimeType: 'application/json',
+      buffer: Buffer.from(
+        JSON.stringify({ schemaVersion: '1.0.0', documents, canvasItems }),
+      ),
+    });
+    await page.getByText('View map').click();
+    await expect(page.locator('.topic-count')).toHaveText('2 links');
+    await expect(
+      page.locator('[data-card=unrelated] .related-count'),
+    ).toHaveCount(0);
+    await expect(
+      page.locator('[data-card=pdf] .related-count'),
+    ).toHaveAttribute('title', /Shared terms .*torque, calibration/);
+    await page.setViewportSize({ width: 390, height: 844 });
+    await page.reload();
+    await expect(page.locator('.topic-count')).toHaveText('2 links');
+    await page.locator('[data-card=notes] .related-count').press('Enter');
+    await expect(page.locator('.related-source')).toContainText(
+      'Alpine plants',
+    );
+    await page.keyboard.press('Escape');
+    await expect(
+      page.locator('[data-card=notes] .related-count'),
+    ).toBeFocused();
+  } finally {
+    await context.close();
+  }
+});
