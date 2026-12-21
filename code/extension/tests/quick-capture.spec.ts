@@ -72,6 +72,9 @@ test('context-menu save indexes the clicked tab with the map closed or open, wit
       timeout: 10000,
     });
     await expect(cards).toHaveCount(2, { timeout: 5000 });
+    await expect(map.locator('.topic-lines path')).toHaveCount(1, {
+      timeout: 5000,
+    });
     expect(await tabs()).toContainEqual([source.url(), true]);
     expect(context.pages()).toHaveLength(3);
     await source.goto('https://example.org/Empty');
@@ -82,6 +85,26 @@ test('context-menu save indexes the clicked tab with the map closed or open, wit
     await expect(status).toContainText('no readable text', { timeout: 5000 });
     await map.reload();
     await expect(cards).toHaveCount(2);
+    await expect(map.locator('.topic-lines path')).toHaveCount(1, {
+      timeout: 5000,
+    });
+    const related = map.getByRole('button', {
+      name: /Related sources for Weather/,
+    });
+    await related.press('Enter');
+    const reader = map.getByRole('dialog');
+    await expect(
+      reader.getByRole('button', { name: /Related/ }),
+    ).toHaveAttribute('aria-pressed', 'true');
+    await reader.getByRole('button', { name: /Oceans/ }).press('Enter');
+    await expect(
+      reader.getByRole('heading', { name: 'Oceans' }).first(),
+    ).toBeVisible();
+    await expect(
+      reader.getByRole('button', { name: 'Document' }),
+    ).toHaveAttribute('aria-pressed', 'true');
+    await map.keyboard.press('Escape');
+    await expect(related).toBeFocused();
     await map.getByPlaceholder(/Ask or search/).fill('Satellite instruments');
     await map.getByRole('button', { name: 'Search Intent' }).click();
     await expect(map.locator('.search-result-card')).toHaveCount(2, {

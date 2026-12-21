@@ -981,3 +981,139 @@ main.compact {
     gap: 16px;
   }
 }
+
+.topic-lines {
+  position: absolute;
+  inset: 0 auto auto 0;
+  width: 1px;
+  height: 1px;
+  overflow: visible;
+  pointer-events: none;
+  fill: none;
+  stroke: var(--rust);
+}
+.topic-lines path {
+  stroke-width: 2;
+  opacity: 0.64;
+  vector-effect: non-scaling-stroke;
+}
+.topic-lines .highlight {
+  stroke-width: 3;
+  opacity: 1;
+}
+.paper.linked {
+  border-color: var(--rust);
+}
+.related-count {
+  position: absolute;
+  top: 6px;
+  right: 44px;
+  gap: 4px;
+  padding: 8px;
+  font-size: 12px;
+  color: var(--rust);
+  background: none;
+  border: none;
+}
+.maphead .source-count {
+  gap: 4px;
+}
+.maphead .topic-count {
+  margin-left: auto;
+  white-space: nowrap;
+  background: var(--card);
+  border: 1px solid var(--line);
+  padding-inline: 12px;
+  color: var(--ink);
+}
+.topic-count svg:first-child {
+  color: var(--rust);
+}
+#topic-settings {
+  pointer-events: auto;
+  inset: 144px 32px auto auto;
+  margin: 0;
+  padding: 20px;
+  width: min(320px, 100vw - 32px);
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: var(--card);
+  color: var(--ink);
+  box-shadow: var(--shadow);
+}
+#topic-settings > div {
+  display: flex;
+  gap: 4px;
+  background: var(--page);
+  border-radius: 8px;
+  padding: 4px;
+}
+#topic-settings button {
+  flex: 1;
+}
+#topic-settings [aria-pressed='true'] {
+  background: var(--soft);
+  color: var(--deep);
+}
+.related-source {
+  justify-content: space-between;
+  padding: 16px 20px;
+  text-align: left;
+  color: var(--mute);
+  font: 400 13px/1.55 var(--sans);
+}
+.related-source small {
+  color: var(--rust);
+  font-size: 12px;
+  font-weight: 550;
+}
+.related-source strong {
+  display: block;
+  margin: 4px 0;
+  color: var(--ink);
+  font: 550 21px/1.25 var(--serif);
+}
+@media (max-width: 760px) {
+  #topic-settings {
+    top: 120px;
+    right: 16px;
+  }
+}
+@media (max-width: 520px) {
+  .modes svg,
+  .topic-count svg:last-child {
+    display: none;
+  }
+  .modes button,
+  .maphead button {
+    gap: 4px;
+  }
+  .maphead .topic-count {
+    padding-inline: 8px;
+  }
+}
+@media (max-width: 440px) {
+  .maphead .source-count span,
+  .topic-count svg {
+    display: none;
+  }
+  .modes button {
+    font-size: 13px;
+  }
+  .maphead .topic-count {
+    white-space: normal;
+    max-width: 96px;
+  }
+  .maphead h1 {
+    font-size: 21px;
+    white-space: nowrap;
+  }
+  #topic-settings {
+    top: 136px;
+  }
+}
+@media (max-width: 380px) {
+  .modes span {
+    display: none;
+  }
+}

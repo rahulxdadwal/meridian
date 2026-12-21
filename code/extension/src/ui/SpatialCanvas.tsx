@@ -1,6 +1,7 @@
 import { useRef, useState, useLayoutEffect } from 'react';
 import {
   Pin,
+  Link2,
   Minus,
   Plus,
   Scan,
@@ -14,6 +15,7 @@ import {
   CARD_WIDTH as width,
   CARD_HEIGHT as height,
 } from '../layout/placement';
+import type { TopicGraph } from './TopicLinks';
 import type { CanvasItem } from '../shared/contracts';
 
 // Transpose in card-sized units so a portrait fit preserves separation.
@@ -23,7 +25,39 @@ function orient(point: CanvasItem['position'], transpose: boolean) {
   return transpose ? { x: point.y * aspect, y: point.x / aspect } : point;
 }
 
+type Point = CanvasItem['position'];
+
+// Draw in map coordinates so the same transform applies to cards and links.
+// Bend long links around a row or column instead of crossing through its middle.
+function connector(a: Point, b: Point) {
+  const dx = b.x - a.x,
+    dy = b.y - a.y;
+  const horizontal = Math.abs(dx) > Math.abs(dy) * aspect;
+  const x = a.x + width / 2,
+    y = a.y + height / 2;
+  const endX = x + dx,
+    endY = y + dy;
+  if (horizontal && Math.abs(dx) > width * 2 && Math.abs(dy) < height / 2) {
+    const top = Math.min(a.y, b.y) - 40;
+    return `M${x} ${a.y} C${x} ${top} ${endX} ${top} ${endX} ${b.y}`;
+  }
+  if (!horizontal && Math.abs(dy) > height * 2 && Math.abs(dx) < width / 2) {
+    const left = Math.min(a.x, b.x) - 36;
+    return `M${a.x} ${y} C${left} ${y} ${left} ${endY} ${b.x} ${endY}`;
+  }
+  if (horizontal) {
+    const side = (Math.sign(dx) * width) / 2;
+    const middle = x + dx / 2;
+    return `M${x + side} ${y} C${middle} ${y} ${middle} ${endY} ${endX - side} ${endY}`;
+  }
+  const side = (Math.sign(dy) * height) / 2;
+  const middle = y + dy / 2;
+  return `M${x} ${y + side} C${x} ${middle} ${endX} ${middle} ${endX} ${endY - side}`;
+}
+
 interface SpatialCanvasProps {
+  graph: TopicGraph;
+  onShowRelated: (item: CanvasItem) => void;
   items: CanvasItem[];
   onItemMove: (id: string, pos: { x: number; y: number }) => void;
   onItemPin: (item: CanvasItem) => void;
@@ -34,6 +68,8 @@ interface SpatialCanvasProps {
 
 export function SpatialCanvas({
   items,
+  graph,
+  onShowRelated,
   onItemMove,
   onItemPin,
   onItemSelect,
@@ -42,6 +78,8 @@ export function SpatialCanvas({
 }: SpatialCanvasProps) {
   const surface = useRef<HTMLDivElement>(null);
   const suppress = useRef(false);
+  const [hovered, setHovered] = useState<string>();
+  const [focused, setFocused] = useState<string>();
   const drag = useRef<{
     id?: string;
     x: number;
@@ -119,6 +157,10 @@ export function SpatialCanvas({
       preview?.id === item.id ? preview : orient(item.position, view.transpose),
     ]),
   );
+  const active = preview?.id ?? hovered ?? focused;
+  const neighbours = new Set(
+    active ? graph.related.get(active)?.map((n) => n.item.id) : [],
+  );
   return (
     <div
       className="atlas"
@@ -140,7 +182,7 @@ export function SpatialCanvas({
         if (e.button !== 0) return;
         suppress.current = false;
         const target = e.target as HTMLElement;
-        if (target.closest('.tools,.marker')) return;
+        if (target.closest('.tools,.marker,.related-count')) return;
         const item = items.find(
           (i) =>
             i.id === target.closest<HTMLElement>('[data-card]')?.dataset.card,
@@ -206,12 +248,27 @@ export function SpatialCanvas({
             ')',
         }}
       >
+        <svg className="topic-lines" aria-hidden="true">
+          {graph.links.map(({ a, b }) => (
+            <path
+              key={JSON.stringify([a, b])}
+              className={active === a || active === b ? 'highlight' : undefined}
+              d={connector(positions.get(a)!, positions.get(b)!)}
+            />
+          ))}
+        </svg>
         {items.map((item) => {
           const pos = positions.get(item.id)!;
+          const matches = graph.related.get(item.id) ?? [];
+          const count = matches.length;
           return (
             <div
               key={item.id}
-              className="paper"
+              className={neighbours.has(item.id) ? 'paper linked' : 'paper'}
+              onPointerEnter={() => setHovered(item.id)}
+              onPointerLeave={() => setHovered(undefined)}
+              onFocus={() => setFocused(item.id)}
+              onBlur={() => setFocused(undefined)}
               data-card={item.id}
               style={{
                 left: pos.x,
@@ -245,6 +302,21 @@ export function SpatialCanvas({
                 <strong>{item.title}</strong>
                 <span>{item.excerpt}</span>
               </button>
+              {count > 0 && (
+                <button
+                  className="related-count"
+                  aria-label={`Related sources for ${item.title} (${count})`}
+                  title={
+                    count === 1
+                      ? matches[0].explanation
+                      : 'Open related sources'
+                  }
+                  onClick={() => onShowRelated(item)}
+                >
+                  <Link2 />
+                  {count}
+                </button>
+              )}
               <button
                 className="marker"
                 aria-label={(item.pinned ? 'Unpin ' : 'Pin ') + item.title}

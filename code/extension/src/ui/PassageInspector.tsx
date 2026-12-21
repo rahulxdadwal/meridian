@@ -12,16 +12,22 @@ import {
   ArrowUpRight,
   BookOpen,
   TextQuote,
+  Link2,
+  ArrowRight,
   CalendarDays,
   Globe,
   FileText,
   NotebookPen,
   CodeXml,
 } from 'lucide-react';
+import type { TopicGraph } from './TopicLinks';
 import { db } from '../storage/db';
 
 interface PassageInspectorProps {
   item: CanvasItem;
+  graph: TopicGraph;
+  startRelated?: boolean;
+  onSelect: (item: CanvasItem) => void;
   onClose: () => void;
   onTogglePin: (item: CanvasItem) => void;
   onDelete: (id: string) => void;
@@ -29,6 +35,9 @@ interface PassageInspectorProps {
 
 export function PassageInspector({
   item,
+  graph,
+  startRelated,
+  onSelect,
   onClose,
   onTogglePin,
   onDelete,
@@ -36,7 +45,10 @@ export function PassageInspector({
   const [failed, setFailed] = useState(false);
   const [doc, setDoc] = useState<ExtractedDocument | null>(null);
   const [chunks, setChunks] = useState<DocumentChunk[]>([]);
-  const [activeTab, setActiveTab] = useState<'blocks' | 'chunks'>('blocks');
+  const [activeTab, setActiveTab] = useState<'blocks' | 'chunks' | 'related'>(
+    startRelated ? 'related' : 'blocks',
+  );
+  const related = graph.related.get(item.id) ?? [];
 
   useEffect(() => {
     let active = true;
@@ -159,6 +171,13 @@ export function PassageInspector({
             <TextQuote />
             Passages <span>{chunks.length}</span>
           </button>
+          <button
+            aria-pressed={activeTab === 'related'}
+            onClick={() => select('related')}
+          >
+            <Link2 />
+            Related <span>{related.length}</span>
+          </button>
         </div>
         <div
           className="pages"
@@ -166,7 +185,32 @@ export function PassageInspector({
           role="region"
           aria-label="Source content"
         >
-          {failed ? (
+          {activeTab === 'related' ? (
+            related.length ? (
+              related.map(({ item: neighbour, explanation }) => (
+                <button
+                  className="related-source"
+                  key={neighbour.id}
+                  onClick={() => onSelect(neighbour)}
+                >
+                  <span>
+                    <small>{explanation}</small>
+                    <strong>{neighbour.title}</strong>
+                    {neighbour.excerpt}
+                  </span>
+                  <ArrowRight />
+                </button>
+              ))
+            ) : (
+              <p role="status">
+                {graph.checking
+                  ? 'Finding related sources…'
+                  : graph.failed
+                    ? 'Topic links are unavailable. Reload the map to try again.'
+                    : 'No close topic matches for this source yet.'}
+              </p>
+            )
+          ) : failed ? (
             <p role="status">
               This source could not be opened. Close the panel and try again.
             </p>

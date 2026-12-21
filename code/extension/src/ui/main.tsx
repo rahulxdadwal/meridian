@@ -49,6 +49,7 @@ import {
 import { Landscape } from './Landscape';
 import { SpatialCanvas, Source } from './SpatialCanvas';
 import { PassageInspector } from './PassageInspector';
+import { TopicControls, useTopicLinks } from './TopicLinks';
 import './styles.css';
 
 export function App() {
@@ -65,7 +66,11 @@ export function App() {
 
   // Storage and Workspace State
   const [canvasItems, setCanvasItems] = useState<CanvasItem[]>([]);
-  const [selectedItem, setSelectedItem] = useState<CanvasItem | null>(null);
+  const [selectedItem, setSelectedItem] = useState<
+    (CanvasItem & { showRelated?: boolean }) | null
+  >(null);
+  const [indexRevision, setIndexRevision] = useState(0);
+  const graph = useTopicLinks(canvasItems, indexRevision);
   const [isReorganizing, setIsReorganizing] = useState(false);
   const [loading, setLoading] = useState(true);
   const [stats, setStats] = useState({
@@ -661,6 +666,7 @@ export function App() {
     try {
       const textData = await file.text();
       const res = await importWorkspaceJson(textData);
+      setIndexRevision((n) => n + 1);
       setCaptureStatus(
         `Restored ${res.documentsRestored} documents, ${res.itemsRestored} cards, and ${res.embeddingsRestored} vectors!`,
       );
@@ -924,6 +930,7 @@ export function App() {
                 {canvasItems.length}
                 <span>{canvasItems.length === 1 ? 'source' : 'sources'}</span>
               </button>
+              {canvasItems.length >= 2 && <TopicControls graph={graph} />}
             </div>
             {loading ? (
               <div className="blank" role="status">
@@ -948,6 +955,10 @@ export function App() {
             ) : (
               <SpatialCanvas
                 items={canvasItems}
+                graph={graph}
+                onShowRelated={(item) =>
+                  setSelectedItem({ ...item, showRelated: true })
+                }
                 onItemMove={handleItemMove}
                 onItemPin={togglePin}
                 onItemSelect={setSelectedItem}
@@ -1374,6 +1385,9 @@ export function App() {
       {selectedItem && (
         <PassageInspector
           key={selectedItem.id}
+          graph={graph}
+          startRelated={selectedItem.showRelated}
+          onSelect={setSelectedItem}
           item={
             canvasItems.find((i) => i.id === selectedItem.id) ?? selectedItem
           }
