@@ -117,11 +117,14 @@ export async function exportStandaloneHtml(): Promise<string> {
   <script>
     const data = ${dataPayload};
     const container = document.getElementById('canvas-container');
+    // The map can expand left and above its origin. Keep those cards scrollable.
+    const left = Math.min(0, ...data.canvasItems.map(item => item.position.x));
+    const topEdge = Math.min(0, ...data.canvasItems.map(item => item.position.y));
     data.canvasItems.forEach(item => {
       const el = document.createElement('div');
       el.className = 'card';
-      el.style.left = (item.position.x + 40) + 'px';
-      el.style.top = (item.position.y + 40) + 'px';
+      el.style.left = (item.position.x - left + 40) + 'px';
+      el.style.top = (item.position.y - topEdge + 40) + 'px';
       el.innerHTML = '<div class="card-title">' + (item.title || 'Untitled') + '</div>' +
                      '<div class="card-meta">' + (item.sourceType || 'note').toUpperCase() + (item.pinned ? ' · 📌 Pinned' : '') + '</div>' +
                      '<div class="card-excerpt">' + (item.excerpt || '') + '</div>';
