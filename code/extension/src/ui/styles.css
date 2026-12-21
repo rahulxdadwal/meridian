@@ -997,6 +997,10 @@ main.compact {
   opacity: 0.64;
   vector-effect: non-scaling-stroke;
 }
+.topic-lines [data-direct] {
+  stroke-width: 2.5;
+  opacity: 0.9;
+}
 .topic-lines .highlight {
   stroke-width: 3;
   opacity: 1;

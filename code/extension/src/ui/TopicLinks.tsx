@@ -23,7 +23,7 @@ export function useTopicLinks(items: CanvasItem[], revision: number) {
         revision,
         items
           .filter(canLink)
-          .map(({ id }) => ({ id }))
+          .map(({ id, title, sourceUrl }) => ({ id, title, sourceUrl }))
           .sort((a, b) => a.id.localeCompare(b.id)),
       ]),
     [revision, items],
@@ -52,7 +52,9 @@ export function useTopicLinks(items: CanvasItem[], revision: number) {
   }, [eligible, key]);
   const candidates = result?.key === key ? result.links : undefined;
   const links = useMemo(
-    () => candidates?.filter((l) => l.score >= strengths[strength]) ?? [],
+    () =>
+      candidates?.filter((l) => l.reason || l.score >= strengths[strength]) ??
+      [],
     [candidates, strength],
   );
   const related = useMemo(() => {
@@ -65,8 +67,8 @@ export function useTopicLinks(items: CanvasItem[], revision: number) {
       if (!neighbours.has(id)) neighbours.set(id, []);
       neighbours.get(id)!.push({ item, explanation });
     }
-    for (const { a, b, score } of links) {
-      const explanation = `Topic similarity ${score.toFixed(2)}`;
+    for (const { a, b, score, reason } of links) {
+      const explanation = reason ?? `Topic similarity ${score.toFixed(2)}`;
       add(a, byId.get(b)!, explanation);
       add(b, byId.get(a)!, explanation);
     }
@@ -112,7 +114,7 @@ export function TopicControls({ graph }: { graph: TopicGraph }) {
             : checking
               ? 'Comparing saved sources on this device…'
               : links.length
-                ? 'Lines connect sources with similar text. Open Related on a card to follow its links.'
+                ? 'Open Related on a card to see why it connects. Adjust how closely topics must match. Direct references and matching pages stay visible.'
                 : graph.hasBroaderMatches
                   ? 'No close matches yet at this setting. Choose Broad to see weaker connections.'
                   : 'No close matches yet. Save another source about the same topic to see how it connects.'}

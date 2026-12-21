@@ -249,9 +249,10 @@ export function SpatialCanvas({
         }}
       >
         <svg className="topic-lines" aria-hidden="true">
-          {graph.links.map(({ a, b }) => (
+          {graph.links.map(({ a, b, reason }) => (
             <path
               key={JSON.stringify([a, b])}
+              data-direct={reason ? true : undefined}
               className={active === a || active === b ? 'highlight' : undefined}
               d={connector(positions.get(a)!, positions.get(b)!)}
             />
