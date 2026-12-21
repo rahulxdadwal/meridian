@@ -14,9 +14,10 @@ import {
   extractPdfFromBuffer,
   extractSnippet,
   extractWebpageFromHtml,
-  chunkDocument,
 } from '../extraction';
-import { db, dequantizeVector, quantizeVector, snapshotStore } from '../storage';
+import { db, snapshotStore } from '../storage';
+import { saveSource } from '../storage/save-source';
+import { documentVectors } from '../layout/placement';
 import { searchEngine } from '../search';
 import { exportStandaloneHtml, exportWorkspaceJson, importWorkspaceJson } from '../export/workspace';
 import { SpatialCanvas } from './SpatialCanvas';
@@ -129,14 +130,7 @@ export function App() {
     if (canvasItems.length === 0) return;
     setIsReorganizing(true);
     try {
-      const quantizedVectors = await db.listQuantizedVectors();
-      const vectorMap = new Map<string, Float32Array>();
-
-      for (const qv of quantizedVectors) {
-        if (!qv.chunkId || !vectorMap.has(qv.documentId)) {
-          vectorMap.set(qv.documentId, dequantizeVector(qv));
-        }
-      }
+      const vectorMap = documentVectors(await db.listQuantizedVectors());
 
       const layoutInputs = canvasItems.map((item) => ({
         id: item.id,
@@ -172,57 +166,7 @@ export function App() {
   ) {
     if (!client.current) throw new Error('Embedding engine client not ready.');
 
-    if (doc.sourceUrl) {
-      const existing = await db.findDocumentByUrl(doc.sourceUrl);
-      if (existing) {
-        setCaptureStatus(`Updating existing entry for: ${doc.sourceUrl}`);
-      }
-    }
-
-    await db.saveDocument(doc);
-
-    if (snapshotUrl) {
-      await snapshotStore.saveSnapshot(doc.id, snapshotUrl);
-    }
-
-    if (mode === 'deep') {
-      const chunks = chunkDocument(doc, { windowWords: 256, overlapWords: 50 });
-      await db.saveChunks(chunks);
-
-      for (const chunk of chunks) {
-        const emb = await client.current.embed(chunk.text);
-        const qv = quantizeVector(emb.vector, {
-          id: chunk.id,
-          documentId: doc.id,
-          chunkId: chunk.id,
-        });
-        await db.saveQuantizedVector(qv);
-      }
-    } else {
-      const sampleText = doc.text.slice(0, 1500) || doc.title;
-      const emb = await client.current.embed(sampleText);
-      const qv = quantizeVector(emb.vector, {
-        id: doc.id,
-        documentId: doc.id,
-      });
-      await db.saveQuantizedVector(qv);
-    }
-
-    const spreadX = 80 + (canvasItems.length % 5) * 260;
-    const spreadY = 80 + Math.floor(canvasItems.length / 5) * 140;
-
-    const canvasItem: CanvasItem = {
-      id: doc.id,
-      title: doc.title,
-      sourceType: doc.sourceType,
-      sourceUrl: doc.sourceUrl,
-      excerpt: doc.text.slice(0, 160) + (doc.text.length > 160 ? '…' : ''),
-      position: { x: spreadX, y: spreadY },
-      pinned: false,
-      status: 'ready',
-      createdAt: Date.now(),
-    };
-    await db.saveCanvasItem(canvasItem);
+    await saveSource(client.current, doc, mode, snapshotUrl);
     await refreshWorkspace();
   }
 
