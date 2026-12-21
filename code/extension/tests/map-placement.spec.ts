@@ -1,4 +1,5 @@
-import { expect, test } from '@playwright/test';
+import { chromium, expect, test } from '@playwright/test';
+import { resolve } from 'node:path';
 import {
   documentVectors,
   freePosition,
@@ -84,5 +85,87 @@ test('reorganizing separates unrelated pairs and keeps dense cards clear of a pi
         true,
       );
     }
+  }
+});
+
+test('the map repairs saved overlaps and keeps cards separate through drag, arrow keys and reload', async () => {
+  const path = resolve('dist');
+  const context = await chromium.launchPersistentContext('', {
+    channel: 'chromium',
+    headless: true,
+    args: [`--disable-extensions-except=${path}`, `--load-extension=${path}`],
+  });
+  try {
+    await context.setOffline(true);
+    const worker =
+      context.serviceWorkers()[0] ??
+      (await context.waitForEvent('serviceworker'));
+    const page = await context.newPage();
+    await page.goto(new URL('/index.html', worker.url()).href);
+    await expect(page.getByText('Start your research map')).toBeVisible();
+    await page.locator('input[accept^=".json"]').setInputFiles({
+      name: 'overlap.json',
+      mimeType: 'application/json',
+      buffer: Buffer.from(
+        JSON.stringify({
+          schemaVersion: '1.0.0',
+          documents: [],
+          canvasItems: [first, second],
+        }),
+      ),
+    });
+    await page.getByText('View map').click();
+    const a = page.locator('[data-card="a"]');
+    const b = page.locator('[data-card="b"]');
+    const x = () => b.evaluate((el) => (el as HTMLElement).offsetLeft);
+    await expect.poll(x).toBeGreaterThan(348);
+    await a.locator('.marker').click();
+    await expect(a.locator('.marker')).toHaveAttribute('aria-pressed', 'true');
+    await b.dragTo(a, { targetPosition: { x: 180, y: 76 } });
+    await expect.poll(x).toBe(348);
+    const read = b.locator('.read');
+    await read.focus();
+    await read.press('ArrowLeft');
+    await expect(read).toBeFocused();
+    await expect(read).toHaveCSS('outline-style', 'solid');
+    await read.press('ArrowRight');
+    await expect.poll(x).toBe(364);
+    await page.reload();
+    await expect.poll(x).toBe(364);
+    // Fit the same saved positions in portrait without shrinking both cards.
+    await page.setViewportSize({ width: 390, height: 844 });
+    // Wait for the ResizeObserver to actually transpose the map. The previous
+    // desktop frame can also satisfy the card-width assertion below.
+    await expect.poll(x).toBeLessThan(200);
+    await expect
+      .poll(async () => (await b.boundingBox())!.width)
+      .toBeGreaterThan(225);
+    const mobileTop = () => b.evaluate((el) => (el as HTMLElement).offsetTop);
+    const before = await mobileTop();
+    await read.press('ArrowDown');
+    await expect.poll(mobileTop).toBe(before + 16);
+    await page.setViewportSize({ width: 1440, height: 844 });
+    await expect.poll(x).toBeGreaterThan(364);
+    await page.getByText('Reorganize map').click();
+    await expect(page.getByText('Reorganize map')).toBeEnabled();
+    expect(
+      await a.evaluate((el) => [
+        (el as HTMLElement).offsetLeft,
+        (el as HTMLElement).offsetTop,
+      ]),
+    ).toEqual([80, 80]);
+    for (const width of [1440, 390]) {
+      await page.setViewportSize({ width, height: 844 });
+      await expect(a).toBeInViewport({ ratio: 0.999 });
+      await expect(b).toBeInViewport({ ratio: 0.999 });
+      const boxA = (await a.boundingBox())!;
+      const boxB = (await b.boundingBox())!;
+      expect(
+        Math.abs(boxA.x - boxB.x) > boxA.width ||
+          Math.abs(boxA.y - boxB.y) > boxA.height,
+      ).toBe(true);
+    }
+  } finally {
+    await context.close();
   }
 });
