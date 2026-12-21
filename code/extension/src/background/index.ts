@@ -1,4 +1,4 @@
-import type { ExtensionMessage } from '../shared/contracts';
+import './quick-capture';
 
 // Open or focus Meridian tab on extension toolbar action click
 chrome.action.onClicked.addListener(async () => {
@@ -8,22 +8,6 @@ chrome.action.onClicked.addListener(async () => {
     await chrome.tabs.update(tabs[0].id, { active: true });
     if (tabs[0].windowId) await chrome.windows.update(tabs[0].windowId, { focused: true });
   } else {
-    await chrome.tabs.create({ url: extensionUrl });
-  }
-});
-
-// Register Context Menu for quick 1-click capture from any webpage
-chrome.runtime.onInstalled.addListener(() => {
-  chrome.contextMenus.create({
-    id: 'meridian-capture-page',
-    title: '🧭 Capture Page to Meridian',
-    contexts: ['page', 'selection', 'link'],
-  });
-});
-
-chrome.contextMenus.onClicked.addListener(async (info, tab) => {
-  if (info.menuItemId === 'meridian-capture-page' && tab && tab.id) {
-    const extensionUrl = chrome.runtime.getURL('index.html');
     await chrome.tabs.create({ url: extensionUrl });
   }
 });

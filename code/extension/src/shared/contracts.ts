@@ -87,3 +87,12 @@ export type EmbeddingResponse =
 export type ExtensionMessage =
   | { type: 'capture-active-tab'; mode?: 'lightweight' | 'deep' }
   | { type: 'capture-active-tab-result'; success: boolean; document?: ExtractedDocument; snapshotUrl?: string; error?: string };
+
+export interface PageCapture {
+  type: 'index-captured-page';
+  html: string;
+  url: string;
+  title: string;
+}
+
+export type CaptureOutcome = 'saved' | 'duplicate' | 'empty' | 'failed';
