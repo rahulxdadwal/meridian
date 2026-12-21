@@ -732,6 +732,252 @@ main.compact {
     padding: 8px;
   }
 }
+.reader {
+  --edge: clamp(16px, 4vw, 36px);
+  background: var(--page);
+  overflow-wrap: anywhere;
+  min-height: 100%;
+}
+.cover {
+  position: relative;
+  isolation: isolate;
+  overflow: hidden;
+  padding: 20px var(--edge) 28px;
+  background: var(--forest);
+  color: var(--cream);
+}
+.contours {
+  position: absolute;
+  pointer-events: none;
+  z-index: -1;
+  width: 340px;
+  height: 320px;
+  right: -80px;
+  top: -64px;
+  stroke: var(--gold);
+  stroke-width: 0.8;
+  fill: none;
+  opacity: 0.26;
+  mask-image: linear-gradient(90deg, transparent, black);
+}
+.folio,
+.folio span,
+.byline,
+.byline span,
+.byline a,
+.modes {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.folio span {
+  margin-right: auto;
+  font-weight: 550;
+  color: var(--mint);
+}
+.folio button {
+  background: var(--glass);
+  border: 0;
+  color: var(--cream);
+  padding: 8px 12px;
+}
+.folio button:hover,
+.folio button[aria-pressed='true'] {
+  background: var(--cream);
+  color: var(--forest);
+}
+.cover :focus-visible {
+  outline-color: var(--gold);
+}
+.reader h2 {
+  font: 500 clamp(28px, 3vw, 38px)/1.12 var(--serif);
+  letter-spacing: -0.035em;
+  margin: 24px 0 20px;
+  text-wrap: pretty;
+  overflow-wrap: anywhere;
+}
+.byline {
+  gap: 12px 24px;
+  flex-wrap: wrap;
+  color: var(--mint);
+  font-size: 13px;
+}
+.byline a {
+  color: var(--gold);
+  font-weight: 550;
+  text-underline-offset: 4px;
+}
+.byline svg {
+  width: 15px;
+}
+.modes {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  gap: 28px;
+  padding-inline: var(--edge);
+  border-bottom: 1px solid var(--line);
+  background: var(--page);
+}
+.modes button {
+  background: none;
+  border: 0;
+  border-bottom: 3px solid transparent;
+  border-radius: 0;
+  font-size: 14px;
+  color: var(--mute);
+  padding: 16px 0;
+  font-weight: 600;
+}
+.modes button:hover {
+  color: var(--ink);
+}
+.modes button[aria-pressed='true'] {
+  border-color: var(--rust);
+  color: var(--rust);
+}
+.modes span {
+  font-size: 12px;
+  background: var(--side);
+  border-radius: 8px;
+  padding: 2px 8px;
+}
+.pages {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 16px;
+  padding: 24px var(--edge) 48px;
+  outline-offset: -3px;
+}
+.reading-card,
+.pages > p {
+  padding: 20px 24px;
+  background: var(--card);
+  border: 1px solid var(--line);
+  border-radius: 12px;
+}
+.reading-card > * {
+  margin: 0;
+}
+.reading-card > * + * {
+  margin-top: 12px;
+}
+.reading-card h3 {
+  display: flex;
+  align-items: baseline;
+  gap: 12px;
+  font: 600 22px/1.25 var(--serif);
+  letter-spacing: -0.02em;
+  overflow-wrap: anywhere;
+  text-wrap: pretty;
+  color: var(--forest);
+}
+.reading-card h3 span {
+  flex: none;
+}
+.reading-card h3 span,
+.reading-card small {
+  font: 600 13px/1.5 var(--sans);
+  color: var(--rust);
+  font-variant-numeric: tabular-nums;
+}
+.reading-card small {
+  display: block;
+}
+.pages p {
+  font: 17px/1.6 var(--serif);
+  color: var(--ink);
+  white-space: pre-line;
+}
+.pages > p {
+  margin: 0;
+}
+.reading-card.intro {
+  background: var(--wash);
+  border-color: var(--mint);
+}
+.intro p:first-child:not(:only-child) {
+  font-size: 20px;
+  font-weight: 550;
+  color: var(--forest);
+}
+.reading-card .caption {
+  font: 14px/1.5 var(--sans);
+  color: var(--mute);
+}
+.reading-card > small + *,
+.reading-card .caption,
+.intro p + p {
+  margin-top: 8px;
+}
+.heading-list {
+  padding: 0;
+  list-style: none;
+  font: 500 15px/1.5 var(--sans);
+}
+.heading-list li {
+  border-top: 1px solid var(--line);
+  padding: 12px 0;
+}
+.heading-list li:last-child {
+  padding-bottom: 0;
+}
+.pages pre {
+  background: var(--forest);
+  color: var(--cream);
+  border-radius: 8px;
+  font-size: 14px;
+}
+.reading-card:has(> pre:only-child) {
+  padding: 0;
+  border: 0;
+}
+.tabular {
+  overflow: auto;
+}
+.tabular table {
+  border-collapse: collapse;
+  width: 100%;
+}
+.tabular td {
+  padding: 8px 12px;
+  border-bottom: 1px solid var(--line);
+  min-width: 8ch;
+}
+.tabular tr:nth-child(odd) {
+  background: var(--wash);
+}
 .notice {
   z-index: 8;
+}
+@media (max-width: 520px) {
+  .pages {
+    gap: 12px;
+    padding-block: 16px 32px;
+  }
+  .reading-card,
+  .pages > p {
+    padding: 16px;
+  }
+  .reading-card h3 {
+    font-size: 20px;
+    gap: 8px;
+  }
+  .pages p {
+    font-size: 16px;
+  }
+  .folio button {
+    padding: 8px;
+  }
+  .folio {
+    gap: 4px;
+    font-size: 13px;
+  }
+  .byline {
+    gap: 8px 16px;
+    font-size: 12px;
+  }
+  .modes {
+    gap: 16px;
+  }
 }

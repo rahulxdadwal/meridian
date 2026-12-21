@@ -1,5 +1,23 @@
-import { useEffect, useState } from 'react';
-import type { CanvasItem, DocumentChunk, ExtractedDocument } from '../shared/contracts';
+import { useRef, useEffect, useLayoutEffect, useState } from 'react';
+import type {
+  CanvasItem,
+  DocumentChunk,
+  ExtractedBlock,
+  ExtractedDocument,
+} from '../shared/contracts';
+import {
+  X,
+  Pin,
+  Trash2,
+  ArrowUpRight,
+  BookOpen,
+  TextQuote,
+  CalendarDays,
+  Globe,
+  FileText,
+  NotebookPen,
+  CodeXml,
+} from 'lucide-react';
 import { db } from '../storage/db';
 
 interface PassageInspectorProps {
@@ -9,7 +27,13 @@ interface PassageInspectorProps {
   onDelete: (id: string) => void;
 }
 
-export function PassageInspector({ item, onClose, onTogglePin, onDelete }: PassageInspectorProps) {
+export function PassageInspector({
+  item,
+  onClose,
+  onTogglePin,
+  onDelete,
+}: PassageInspectorProps) {
+  const [failed, setFailed] = useState(false);
   const [doc, setDoc] = useState<ExtractedDocument | null>(null);
   const [chunks, setChunks] = useState<DocumentChunk[]>([]);
   const [activeTab, setActiveTab] = useState<'blocks' | 'chunks'>('blocks');
@@ -20,118 +44,277 @@ export function PassageInspector({ item, onClose, onTogglePin, onDelete }: Passa
       const documentRecord = await db.getDocument(item.id);
       const chunkRecords = await db.getChunksByDocumentId(item.id);
       if (active) {
+        setFailed(!documentRecord);
         setDoc(documentRecord ?? null);
-        setChunks(chunkRecords);
+        // IndexedDB returns string keys in lexical order (10 before 2).
+        setChunks(chunkRecords.sort((a, b) => a.chunkIndex - b.chunkIndex));
       }
-    })();
-    return () => { active = false; };
+    })().catch(() => {
+      if (active) setFailed(true);
+    });
+    return () => {
+      active = false;
+    };
   }, [item.id]);
 
+  const panel = useRef<HTMLDialogElement>(null);
+  // Close before React removes the dialog so the browser restores focus.
+  useLayoutEffect(() => {
+    const node = panel.current!;
+    node.showModal();
+    return () => node.close();
+  }, []);
+  const [Icon, label] = (
+    {
+      webpage: [Globe, 'Web page'],
+      pdf: [FileText, 'PDF'],
+      snippet: [CodeXml, 'Snippet'],
+      markdown: [NotebookPen, 'Markdown'],
+    } as const
+  )[item.sourceType];
+  const date = item.createdAt ?? doc?.createdAt;
+  const source = item.sourceUrl;
+  const select = (tab: typeof activeTab) => {
+    setActiveTab(tab);
+    panel.current?.scrollTo({ top: 0 });
+  };
   return (
-    <div style={{
-      position: 'fixed',
-      top: 0,
-      right: 0,
-      width: 'min(580px, 90vw)',
-      height: '100vh',
-      background: '#ffffff',
-      boxShadow: '-4px 0 24px rgba(0,0,0,0.15)',
-      zIndex: 1000,
-      display: 'flex',
-      flexDirection: 'column',
-      padding: '24px',
-      overflow: 'hidden',
-    }}>
-      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', marginBottom: '16px' }}>
-        <div>
-          <span className="type-tag">{item.sourceType}</span>
-          <h2 style={{ margin: '6px 0 2px', fontSize: '20px' }}>{item.title}</h2>
-          {item.sourceUrl && (
-            <p className="hint" style={{ margin: 0 }}>
-              <a href={item.sourceUrl} target="_blank" rel="noreferrer">{item.sourceUrl}</a>
+    <dialog
+      ref={panel}
+      aria-labelledby="reader-title"
+      onCancel={onClose}
+      onClick={(e) => {
+        if (e.target === panel.current) onClose();
+      }}
+    >
+      <div className="reader">
+        <div className="cover">
+          <svg className="contours" viewBox="0 0 320 300" aria-hidden="true">
+            {Array.from({ length: 21 }, (_, i) => (
+              <ellipse
+                key={i}
+                cx={252 - i * 2}
+                cy={122 + i * 2}
+                rx={40 + i * 8}
+                ry={83 + i * 8}
+                transform="rotate(38 236 126)"
+              />
+            ))}
+          </svg>
+          <div className="folio">
+            <span>
+              <Icon />
+              {label}
+            </span>
+            <button
+              aria-pressed={item.pinned}
+              onClick={() => onTogglePin(item)}
+            >
+              <Pin fill={item.pinned ? 'currentColor' : 'none'} />
+              {item.pinned ? 'Pinned' : 'Pin source'}
+            </button>
+            <button
+              title="Delete source"
+              aria-label="Delete source"
+              onClick={() => onDelete(item.id)}
+            >
+              <Trash2 />
+            </button>
+            <button title="Close" aria-label="Close" onClick={onClose}>
+              <X />
+            </button>
+          </div>
+          <h2 id="reader-title">{item.title}</h2>
+          <div className="byline">
+            {date != null && (
+              <span>
+                <CalendarDays />
+                Saved{' '}
+                {new Date(date).toLocaleDateString('en-US', {
+                  month: 'short',
+                  day: 'numeric',
+                  year: 'numeric',
+                })}
+              </span>
+            )}
+            {source && /^https?:\/\//i.test(source) && (
+              <a href={source} target="_blank" rel="noreferrer">
+                Open original source <ArrowUpRight />
+              </a>
+            )}
+          </div>
+        </div>
+        <div className="modes">
+          <button
+            aria-pressed={activeTab === 'blocks'}
+            onClick={() => select('blocks')}
+          >
+            <BookOpen />
+            Document
+          </button>
+          <button
+            aria-pressed={activeTab === 'chunks'}
+            onClick={() => select('chunks')}
+          >
+            <TextQuote />
+            Passages <span>{chunks.length}</span>
+          </button>
+        </div>
+        <div
+          className="pages"
+          tabIndex={0}
+          role="region"
+          aria-label="Source content"
+        >
+          {failed ? (
+            <p role="status">
+              This source could not be opened. Close the panel and try again.
+            </p>
+          ) : !doc ? (
+            <p role="status">Loading document…</p>
+          ) : activeTab === 'blocks' ? (
+            <DocumentBody doc={doc} title={item.title} />
+          ) : chunks.length ? (
+            chunks.map((c, i) => (
+              <article className="reading-card passage" key={c.id}>
+                <small>
+                  Passage {i + 1}
+                  {c.page ? ' / Page ' + c.page : ''}
+                </small>
+                {c.heading && <h3>{c.heading}</h3>}
+                {c.text !== c.heading && <p>{c.text}</p>}
+              </article>
+            ))
+          ) : (
+            <p>
+              Import this source in Deep Focus mode to index individual
+              passages.
             </p>
           )}
         </div>
-        <button className="secondary" style={{ padding: '4px 10px', fontSize: '18px' }} onClick={onClose}>×</button>
       </div>
-
-      <div style={{ display: 'flex', gap: '8px', marginBottom: '16px' }}>
-        <button className="secondary" onClick={() => onTogglePin(item)}>
-          {item.pinned ? '📌 Unpin Card' : '📌 Pin Card'}
-        </button>
-        <button className="danger" onClick={() => { onDelete(item.id); onClose(); }}>
-          Delete Document
-        </button>
-      </div>
-
-      <div style={{ display: 'flex', gap: '8px', borderBottom: '1px solid #e9ecef', paddingBottom: '8px', marginBottom: '16px' }}>
-        <button
-          className={`tab-btn ${activeTab === 'blocks' ? 'active' : ''}`}
-          style={{ padding: '4px 12px', fontSize: '13px' }}
-          onClick={() => setActiveTab('blocks')}
-        >
-          Structured Blocks ({doc?.blocks.length ?? 0})
-        </button>
-        <button
-          className={`tab-btn ${activeTab === 'chunks' ? 'active' : ''}`}
-          style={{ padding: '4px 12px', fontSize: '13px' }}
-          onClick={() => setActiveTab('chunks')}
-        >
-          Deep Focus Chunks ({chunks.length})
-        </button>
-      </div>
-
-      <div style={{ flex: 1, overflowY: 'auto', paddingRight: '6px' }}>
-        {activeTab === 'blocks' && (
-          <div style={{ display: 'flex', flexDirection: 'column', gap: '12px' }}>
-            {doc?.blocks.map((b, idx) => (
-              <div key={idx} style={{
-                padding: '10px 14px',
-                background: b.kind === 'heading' ? '#eef5f1' : b.kind === 'code' ? '#f8f9fa' : '#ffffff',
-                border: '1px solid #e2ece5',
-                borderRadius: '6px',
-                fontSize: '13px',
-              }}>
-                <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: '4px' }}>
-                  <span style={{ fontSize: '11px', fontWeight: 'bold', color: '#2d6a4f' }}>
-                    {b.kind.toUpperCase()} {b.page ? `(Page ${b.page})` : ''} {b.language ? `[${b.language}]` : ''}
-                  </span>
-                </div>
-                {b.kind === 'code' ? (
-                  <pre style={{ margin: 0, padding: '8px', background: '#212529', color: '#f8f9fa', borderRadius: '4px' }}>{b.text}</pre>
-                ) : (
-                  <p style={{ margin: 0, lineHeight: 1.5 }}>{b.text}</p>
-                )}
-              </div>
-            ))}
-          </div>
-        )}
-
-        {activeTab === 'chunks' && (
-          <div style={{ display: 'flex', flexDirection: 'column', gap: '12px' }}>
-            {chunks.length === 0 ? (
-              <p className="hint">No passage chunks generated. Ingest this document using Deep Focus Mode to create 256w/50o sliding passages.</p>
-            ) : (
-              chunks.map((chk) => (
-                <div key={chk.id} style={{
-                  padding: '12px',
-                  background: '#fafbfa',
-                  border: '1px solid #d4ded6',
-                  borderRadius: '6px',
-                  fontSize: '13px',
-                }}>
-                  <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: '6px' }}>
-                    <span style={{ fontWeight: 'bold', color: '#1b4332' }}>Chunk #{chk.chunkIndex}</span>
-                    <span className="hint">{chk.wordCount} words {chk.page ? `· Page ${chk.page}` : ''}</span>
-                  </div>
-                  {chk.heading && <p className="hint" style={{ margin: '0 0 6px' }}>Under: <em>{chk.heading}</em></p>}
-                  <p style={{ margin: 0, lineHeight: 1.5 }}>{chk.text}</p>
-                </div>
-              ))
-            )}
-          </div>
-        )}
-      </div>
-    </div>
+    </dialog>
   );
+}
+
+interface ReadingGroup {
+  page?: number;
+  headings: string[];
+  body: ExtractedBlock[];
+}
+
+function groupBlocks(blocks: ExtractedBlock[], title: string) {
+  const groups: ReadingGroup[] = [];
+  for (const [i, block] of blocks.entries()) {
+    const heading = block.kind === 'heading';
+    // The cover already shows the title of many imported Markdown documents.
+    if (
+      i === 0 &&
+      heading &&
+      block.text === title &&
+      blocks.length > 1 &&
+      !block.page
+    )
+      continue;
+
+    // Keep consecutive headings together as a compact list. Start a new
+    // section after prose, or whenever a PDF page changes.
+    let group = groups.at(-1);
+    if (!group || group.page !== block.page || (heading && group.body.length)) {
+      group = { page: block.page, headings: [], body: [] };
+      groups.push(group);
+    }
+    if (heading) group.headings.push(block.text);
+    else group.body.push(block);
+  }
+  return groups;
+}
+
+function DocumentBody({
+  doc,
+  title,
+}: {
+  doc: ExtractedDocument;
+  title: string;
+}) {
+  const groups = groupBlocks(doc.blocks ?? [], title);
+  if (!groups.length)
+    return <p>{doc.text || 'No readable text in this source.'}</p>;
+
+  let section = 0;
+  return groups.map(({ headings, page, body }, i) => {
+    const [heading, ...entries] = headings;
+    const intro =
+      i === 0 &&
+      !heading &&
+      !page &&
+      groups.length > 1 &&
+      body[0]?.kind === 'paragraph';
+    const caption =
+      !!heading &&
+      body.length === 1 &&
+      body[0].kind === 'paragraph' &&
+      body[0].text.length <= 80;
+    return (
+      <article
+        className={intro ? 'reading-card intro' : 'reading-card'}
+        key={i}
+      >
+        {page != null && <small>Page {page}</small>}
+        {heading && (
+          <h3>
+            <span aria-hidden="true">{String(++section).padStart(2, '0')}</span>
+            {heading}
+          </h3>
+        )}
+        {entries.length > 0 && (
+          <ul className="heading-list">
+            {entries.map((text, j) => (
+              <li key={j}>{text}</li>
+            ))}
+          </ul>
+        )}
+        {body.map((block, j) => (
+          <DocumentBlock key={j} block={block} caption={caption} />
+        ))}
+      </article>
+    );
+  });
+}
+
+function DocumentBlock({
+  block,
+  caption,
+}: {
+  block: ExtractedBlock;
+  caption: boolean;
+}) {
+  if (block.kind === 'code')
+    return (
+      <pre>
+        <code>{block.text}</code>
+      </pre>
+    );
+
+  if (block.kind === 'table')
+    return (
+      <div className="tabular">
+        <table>
+          <tbody>
+            {block.text.split('\n').map((row, j) => (
+              <tr key={j}>
+                {row
+                  .replace(/^\||\|$/g, '')
+                  .split(/(?<!\\)\|/)
+                  .map((cell, k) => (
+                    <td key={k}>{cell.trim()}</td>
+                  ))}
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+    );
+
+  return <p className={caption ? 'caption' : undefined}>{block.text}</p>;
 }
