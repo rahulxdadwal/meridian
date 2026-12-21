@@ -67,8 +67,12 @@ export function useTopicLinks(items: CanvasItem[], revision: number) {
       if (!neighbours.has(id)) neighbours.set(id, []);
       neighbours.get(id)!.push({ item, explanation });
     }
-    for (const { a, b, score, reason } of links) {
-      const explanation = reason ?? `Topic similarity ${score.toFixed(2)}`;
+    for (const { a, b, score, reason, shared } of links) {
+      const explanation =
+        reason ??
+        (shared
+          ? `Shared terms · ${shared.join(', ')}`
+          : `Topic similarity ${score.toFixed(2)}`);
       add(a, byId.get(b)!, explanation);
       add(b, byId.get(a)!, explanation);
     }

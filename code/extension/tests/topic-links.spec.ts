@@ -1,6 +1,6 @@
 import { chromium, expect, test } from '@playwright/test';
 import { resolve } from 'node:path';
-import { topicLinks } from '../src/layout/topic-links';
+import { strengths, topicLinks } from '../src/layout/topic-links';
 import { quantizeVector } from '../src/storage/quantization';
 
 test('topic links reject weak, missing and incompatible vectors and bound dense graphs', () => {
@@ -119,6 +119,126 @@ test('map links track the cards, respect match strength, and update after remova
   }
 });
 
+test('different domains use identical rules for resource views, sections and independent pages', () => {
+  function match(left: string, right: string, title = 'Overview') {
+    return topicLinks(
+      [
+        { id: 'left', sourceUrl: left, title },
+        { id: 'right', sourceUrl: right, title },
+      ],
+      new Map(),
+    );
+  }
+  for (const site of [
+    'https://files.example',
+    'https://github.com',
+    'https://my.school.test',
+  ]) {
+    const parent = site + '/atlas';
+    expect(match(parent, parent + '?tab=activity')[0].reason).toBe(
+      'Same source URL',
+    );
+    expect(match(parent, parent + '/maps')[0].reason).toContain('/atlas');
+    expect(
+      match(parent + '/maps/issues', parent + '/maps/pulls')[0].reason,
+    ).toContain('/atlas/maps');
+    expect(match(parent + '/maps', parent + '/other')).toEqual([]);
+    expect(match(site + '/search?q=a', site + '/search?q=b')).toEqual([]);
+    expect(match(site + '/watch?v=a', site + '/watch?v=b', 'Videos')).toEqual(
+      [],
+    );
+    expect(match(site + '/#/tasks/1', site + '/#/tasks/2')).toEqual([]);
+    expect(match(site + '/news/2026/one', site + '/news/2026/two')).toEqual([]);
+    expect(match(site + '/docs', site + '/docs/astronomy')).toEqual([]);
+  }
+  expect(
+    match(
+      'https://one.example/projects/atlas',
+      'https://two.example/projects/atlas',
+    ),
+  ).toEqual([]);
+  expect(match('', '', 'Landing page')).toEqual([]);
+  expect(match('', '', 'Code Snippet')).toEqual([]);
+  expect(match('', '', 'Atmospheric measurements')[0].reason).toBe(
+    'Matching title terms',
+  );
+  expect(match('', '', 'researcher42 - Overview')[0].reason).toBe(
+    'Matching title terms',
+  );
+});
+
+test('distinctive terms across sites or formats rescue weak vectors without forcing single-word matches', () => {
+  const links = topicLinks(
+    [
+      {
+        id: 'a',
+        title: 'Glacier retreat measurements',
+        sourceUrl: 'https://climate.example/paper',
+      },
+      {
+        id: 'b',
+        title: 'Monitoring glacier retreat',
+        sourceUrl: 'field-report.pdf',
+      },
+      { id: 'c', title: 'Yoga retreat exercises' },
+      {
+        id: 'd',
+        title: 'Code Snippet',
+        text: 'def torque_calibration(): pass',
+      },
+      {
+        id: 'e',
+        title: 'Untitled Markdown Document',
+        headings: 'Torque calibration',
+      },
+    ],
+    new Map(),
+  );
+  expect(links.map((link) => [link.a, link.b])).toEqual(
+    expect.arrayContaining([
+      ['a', 'b'],
+      ['d', 'e'],
+    ]),
+  );
+  expect(links).toHaveLength(2);
+  for (const link of links) {
+    expect(link.score).toBeGreaterThanOrEqual(strengths.Balanced);
+    expect(link.reason).toBeUndefined();
+    expect(link.shared).toHaveLength(2);
+  }
+});
+
+test('an explicit reference in old saved text resolves across sites without confusing different URL IDs', () => {
+  const links = topicLinks(
+    [
+      {
+        id: 'note',
+        title: 'Field notes',
+        text: 'Read [original](https://study.example/view?id=83&utm_source=feed#methods).',
+      },
+      {
+        id: 'target',
+        title: 'Experiment',
+        sourceUrl: 'https://study.example/view?id=83',
+      },
+      {
+        id: 'different',
+        title: 'Other paper',
+        sourceUrl: 'https://study.example/view?id=39',
+      },
+    ],
+    new Map(),
+  );
+  expect(links).toEqual([
+    {
+      a: 'note',
+      b: 'target',
+      score: 0,
+      reason: 'One source links to the other',
+    },
+  ]);
+});
+
 test('two saved profile tabs link across reloads even with dissimilar bodies and Strong selected', async () => {
   const path = resolve(process.env.MERIDIAN_TEST_BUILD ?? 'dist');
   const context = await chromium.launchPersistentContext('', {
@@ -196,7 +316,7 @@ test('two saved profile tabs link across reloads even with dissimilar bodies and
     await expect(page.locator('.related-count')).toHaveCount(2);
     await page.locator('[data-card="0"] .related-count').press('Enter');
     const entry = page.locator('.related-source');
-    await expect(entry).toContainText('Same GitHub account · @atlas');
+    await expect(entry).toContainText('Same source URL');
     await expect(entry).toContainText('A local-first browser extension');
     await entry.press('Enter');
     await expect(
