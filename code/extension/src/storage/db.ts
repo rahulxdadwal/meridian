@@ -64,6 +64,26 @@ export class MeridianDatabase {
     return this.dbPromise;
   }
 
+  // Commit the searchable source and its map card together, including when
+  // no workspace tab is open to report a partial indexing failure.
+  async saveIndexedSource(
+    doc: ExtractedDocument,
+    card: CanvasItem,
+    chunks: DocumentChunk[],
+    vectors: QuantizedVector[],
+  ): Promise<void> {
+    const db = await this.open();
+    return new Promise((resolve, reject) => {
+      const tx = db.transaction(['documents', 'canvas_items', 'chunks', 'embeddings'], 'readwrite');
+      tx.oncomplete = () => resolve();
+      tx.onabort = () => reject(tx.error);
+      tx.objectStore('documents').put(doc);
+      tx.objectStore('canvas_items').put(card);
+      for (const chunk of chunks) tx.objectStore('chunks').put(chunk);
+      for (const vector of vectors) tx.objectStore('embeddings').put(vector);
+    });
+  }
+
   // --- Document Operations ---
 
   async saveDocument(doc: ExtractedDocument): Promise<void> {
