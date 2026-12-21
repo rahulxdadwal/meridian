@@ -1,4 +1,5 @@
 import { UMAP } from 'umap-js';
+import { CARD_GAP, CARD_WIDTH, freePosition, similarity, topicGap } from './placement';
 export interface LayoutItemInput {
   id: string;
   vector: Float32Array;
@@ -10,12 +11,12 @@ export interface LayoutOptions {
   canvasWidth?: number; // default 1200
   canvasHeight?: number; // default 800
   iterations?: number; // default 60
-  minCardDistance?: number; // default 160 px
+  minCardDistance?: number; // optional extra minimum for the springs
 }
 
 /**
  * High-dimensional dimensionality reduction (384d -> 2D) with spring-force collision relaxation.
- * 1. Computes pairwise cosine distance matrix.
+ * 1. Converts pairwise cosine similarities to target distances.
  * 2. Uses UMAP for four or more cards to seed 2D positions.
  * 3. Applies iterative spring-force collision relaxation to prevent card overlapping while preserving semantic clusters.
  * 4. Pinned cards remain locked in place.
@@ -31,7 +32,7 @@ export function compute2DSpatialLayout(
   const width = options.canvasWidth ?? 1200;
   const height = options.canvasHeight ?? 800;
   const iterations = options.iterations ?? 60;
-  const minCardDistance = options.minCardDistance ?? 160;
+  const minCardDistance = Math.max(CARD_WIDTH + CARD_GAP, options.minCardDistance ?? 0);
 
   if (n === 1) {
     const item = items[0];
@@ -39,23 +40,12 @@ export function compute2DSpatialLayout(
     return positions;
   }
 
-  // 1. Calculate Pairwise Cosine Distance Matrix
-  // Distance: d = sqrt(2 * (1 - cosine))
-  const dMatrix: number[][] = Array.from({ length: n }, () => new Array(n).fill(0));
+  const distances: number[][] = Array.from({ length: n }, () => new Array(n).fill(0));
   for (let i = 0; i < n; i++) {
     for (let j = i + 1; j < n; j++) {
-      let dot = 0;
-      const vA = items[i].vector;
-      const vB = items[j].vector;
-      const dim = vA.length;
-      for (let k = 0; k < dim; k++) {
-        dot += vA[k] * vB[k];
-      }
-      // Bound dot product to [-1, 1]
-      dot = Math.max(-1, Math.min(1, dot));
-      const dist = Math.sqrt(Math.max(0, 2 * (1 - dot)));
-      dMatrix[i][j] = dist;
-      dMatrix[j][i] = dist;
+      const score = similarity(items[i].vector, items[j].vector);
+      const distance = Math.max(minCardDistance, CARD_WIDTH + topicGap(score));
+      distances[i][j] = distances[j][i] = distance;
     }
   }
 
@@ -100,7 +90,7 @@ export function compute2DSpatialLayout(
         const dx = coords[i].x - coords[j].x;
         const dy = coords[i].y - coords[j].y;
         const currentDist = Math.max(1, Math.hypot(dx, dy));
-        const targetDist = Math.max(minCardDistance, dMatrix[i][j] * 280);
+        const targetDist = distances[i][j];
 
         // Attractive / Restorative spring force toward semantic distance
         const springDelta = currentDist - targetDist;
@@ -136,11 +126,16 @@ export function compute2DSpatialLayout(
     }
   }
 
+  // Springs approximate distances. Enforce actual card bounds after rounding,
+  // reserving exact pin coordinates first, even when the seed area is full.
+  const occupied = coords.filter((_, i) => items[i].pinned);
   for (let i = 0; i < n; i++) {
-    positions.set(items[i].id, {
-      x: Math.round(coords[i].x),
-      y: Math.round(coords[i].y),
-    });
+    let point = coords[i];
+    if (!items[i].pinned) {
+      point = freePosition({ x: Math.round(point.x), y: Math.round(point.y) }, occupied);
+      occupied.push(point);
+    }
+    positions.set(items[i].id, point);
   }
 
   return positions;
