@@ -1,4 +1,5 @@
 import { Readability } from '@mozilla/readability';
+import { sourceUrl } from '../shared/source-url';
 import type { ExtractedBlock, ExtractedDocument } from '../shared/contracts';
 
 export interface WebpageExtractionOptions {
@@ -14,7 +15,7 @@ export interface WebpageExtractionOptions {
 export function extractWebpageFromHtml(
   html: string,
   options: WebpageExtractionOptions = {}
-): ExtractedDocument {
+): ExtractedDocument & { outboundUrls: string[] } {
   const id = options.id ?? crypto.randomUUID();
   const parser = new DOMParser();
   const doc = parser.parseFromString(html, 'text/html');
@@ -28,7 +29,7 @@ export function extractWebpageFromHtml(
 export function extractWebpageFromDocument(
   doc: Document,
   options: WebpageExtractionOptions = {}
-): ExtractedDocument {
+): ExtractedDocument & { outboundUrls: string[] } {
   const id = options.id ?? crypto.randomUUID();
   const url = options.url ?? doc.location?.href ?? '';
   const fallbackTitle = options.fallbackTitle ?? doc.title ?? 'Untitled Webpage';
@@ -39,6 +40,18 @@ export function extractWebpageFromDocument(
   // Remove common non-content noise elements before processing
   const noiseSelectors = ['script', 'style', 'noscript', 'iframe', 'svg', 'canvas', 'nav', 'footer'];
   clonedDoc.querySelectorAll(noiseSelectors.join(',')).forEach((el) => el.remove());
+
+  // Readability resolves relative URLs against the parser document, which
+  // belongs to the extension. Resolve against the captured page first.
+  const baseHref = clonedDoc.querySelector('base[href]')?.getAttribute('href');
+  const base = baseHref && URL.canParse(baseHref, url || undefined)
+    ? new URL(baseHref, url || undefined).href : url;
+  clonedDoc.querySelectorAll('a[href]').forEach(anchor => {
+    const href = anchor.getAttribute('href')?.trim();
+    if (!href || href.startsWith('#') || anchor.closest('aside, header')) return;
+    const target = sourceUrl(href, base);
+    if (target) anchor.setAttribute('href', target.href);
+  });
 
   let articleTitle = fallbackTitle;
   let articleContentElement: Element | null = null;
@@ -155,7 +168,20 @@ export function extractWebpageFromDocument(
     });
   }
 
+  // Only consider links retained in the article. Ignore navigation chrome,
+  // in-page anchors, and non-web destinations. Never follow a link on capture.
+  const outgoing = new Set<string>();
+  const current = sourceUrl(url)?.href;
+  for (const anchor of Array.from(articleContentElement.querySelectorAll('a[href]'))) {
+    const href = anchor.getAttribute('href')?.trim();
+    if (!href || href.startsWith('#') || anchor.closest('nav, footer, aside, header')) continue;
+    const target = sourceUrl(href, url);
+    if (target && target.href !== current) outgoing.add(target.href);
+    if (outgoing.size >= 256) break;
+  }
+
   return {
+    outboundUrls: [...outgoing],
     id,
     sourceType: 'webpage',
     title: articleTitle,

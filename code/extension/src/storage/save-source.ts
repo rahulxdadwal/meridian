@@ -1,3 +1,4 @@
+import { referenceKey } from '../shared/source-url';
 import { chunkDocument } from '../extraction/chunker';
 import { documentVectors, placeSource } from '../layout/placement';
 import type {
@@ -12,10 +13,13 @@ import { quantizeVector } from './quantization';
 
 export async function saveSource(
   client: EmbeddingClient,
-  doc: ExtractedDocument,
+  { outboundUrls, ...doc }: ExtractedDocument & { outboundUrls?: string[] },
   mode: 'lightweight' | 'deep',
   snapshotUrl?: string,
 ) {
+  if (outboundUrls?.length) {
+    doc.referenceKeys = await Promise.all(outboundUrls.map(referenceKey));
+  }
   const chunks = mode === 'deep' ? chunkDocument(doc) : [];
   const vectors: QuantizedVector[] = [];
   if (chunks.length) {

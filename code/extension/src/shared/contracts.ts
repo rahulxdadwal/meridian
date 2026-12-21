@@ -18,6 +18,7 @@ export interface ExtractedDocument {
   sourceUrl?: string;
   text: string;
   blocks: ExtractedBlock[];
+  referenceKeys?: string[];
   createdAt?: number;
 }
 

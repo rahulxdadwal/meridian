@@ -17,3 +17,15 @@ export function sourceUrl(value?: string, base?: string): URL | undefined {
     return;
   }
 }
+
+// Store only a lookup key for outbound article links, never an extra list of
+// browsing destinations or query strings in the workspace.
+export async function referenceKey(url: string) {
+  const digest = await crypto.subtle.digest(
+    'SHA-256',
+    new TextEncoder().encode(url),
+  );
+  return Array.from(new Uint8Array(digest), (b) =>
+    b.toString(16).padStart(2, '0'),
+  ).join('');
+}
