@@ -100,7 +100,10 @@ export function App() {
     const instance = new EmbeddingClient();
     client.current = instance;
     void refreshWorkspace(true);
+    const updates = new BroadcastChannel('meridian-map');
+    updates.onmessage = () => void refreshWorkspace();
     return () => {
+      updates.close();
       instance.dispose();
       layoutClient.dispose();
       client.current = null;
