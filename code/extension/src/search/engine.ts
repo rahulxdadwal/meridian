@@ -1,4 +1,4 @@
-import type { DocumentChunk, ExtractedDocument, QuantizedVector, SearchResult } from '../shared/contracts';
+import type { SearchResult } from '../shared/contracts';
 import { cosineSimilarityQuantized } from '../storage/quantization';
 import { db } from '../storage/db';
 
@@ -8,10 +8,6 @@ export interface SearchOptions {
 }
 
 export class VectorSearchEngine {
-  /**
-   * Search across all stored documents using a query vector.
-   * Performs real-time SQ8 cosine similarity ranking with sub-20ms latency.
-   */
   async search(
     queryVector: Float32Array,
     options: SearchOptions = {}
@@ -20,18 +16,13 @@ export class VectorSearchEngine {
     const topK = options.topK ?? 10;
     const minScore = options.minScore ?? 0.05;
 
-    // Fetch stored documents and quantized vectors
-    const [documents, quantizedVectors] = await Promise.all([
-      db.listDocuments(),
-      db.listQuantizedVectors(),
-    ]);
-
-    const docMap = new Map<string, ExtractedDocument>(documents.map((d) => [d.id, d]));
+    const quantizedVectors = await db.listQuantizedVectors();
 
     // Map to track highest score per document
     const scoreMap = new Map<string, { score: number; chunkId?: string }>();
 
     for (const qv of quantizedVectors) {
+      if (qv.dimensions !== queryVector.length) continue;
       const score = cosineSimilarityQuantized(queryVector, qv);
       if (score < minScore) continue;
 
@@ -46,39 +37,20 @@ export class VectorSearchEngine {
       .sort((a, b) => b[1].score - a[1].score)
       .slice(0, topK);
 
-    // Fetch any best chunks for snippet highlighting
-    const results: SearchResult[] = [];
-    for (const [docId, { score, chunkId }] of sortedEntries) {
-      const doc = docMap.get(docId);
-      if (!doc) continue;
-
-      let bestChunkText: string | undefined;
-      let heading: string | undefined;
-
-      if (chunkId) {
-        const chunks = await db.getChunksByDocumentId(docId);
-        const matchChunk = chunks.find((c) => c.id === chunkId);
-        if (matchChunk) {
-          bestChunkText = matchChunk.text;
-          heading = matchChunk.heading;
-        }
-      }
-
-      if (!bestChunkText) {
-        // Fallback to first paragraph block or document excerpt
-        bestChunkText = doc.blocks.find((b) => b.kind === 'paragraph')?.text || doc.text.slice(0, 200);
-      }
-
-      results.push({
-        documentId: doc.id,
-        title: doc.title,
-        sourceUrl: doc.sourceUrl,
-        sourceType: doc.sourceType,
-        score,
-        bestChunkText,
-        heading,
-      });
-    }
+    // Only read the winning documents and their exact passages, in parallel.
+    const matches = await Promise.all(sortedEntries.map(async ([id, { score, chunkId }]) => {
+      const [doc, chunk] = await Promise.all([
+        db.getDocument(id), chunkId ? db.getChunk(chunkId) : undefined,
+      ]);
+      if (!doc || (chunkId && chunk?.documentId !== id)) return;
+      const match: SearchResult = {
+        documentId: id, title: doc.title, sourceUrl: doc.sourceUrl,
+        sourceType: doc.sourceType, score, chunkId, heading: chunk?.heading,
+        bestChunkText: chunk?.text ?? doc.text.slice(0, 200),
+      };
+      return match;
+    }));
+    const results = matches.filter((result): result is SearchResult => !!result);
 
     const searchLatencyMs = performance.now() - start;
     return { results, searchLatencyMs };

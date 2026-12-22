@@ -1,85 +1,70 @@
-import type { DocumentChunk, ExtractedDocument } from '../shared/contracts';
+import { MAX_INPUT_CHARACTERS, type DocumentChunk, type ExtractedDocument } from '../shared/contracts';
 
-export interface ChunkingOptions {
-  windowWords?: number; // Default 256
-  overlapWords?: number; // Default 50
+type CountTokens = (text: string) => number;
+
+// Keep the original text, casing and whitespace. A decoded WordPiece sequence
+// would lose information in code, tables and non-English text.
+function* windows(text: string, count: CountTokens) {
+  if (text.length <= MAX_INPUT_CHARACTERS && count(text) <= 256) {
+    yield text;
+    return;
+  }
+
+  // Prefer whole words. Also provide breakpoints for minified code, CJK and
+  // identifiers longer than the tokenizer's single-word limit.
+  const ends = [0];
+  for (const match of text.matchAll(/[\p{L}\p{N}\p{M}]{1,80}|[^\s\p{L}\p{N}\p{M}]/gu)) {
+    ends.push(match.index + match[0].length);
+  }
+  const span = (a: number, b: number) => text.slice(ends[a], ends[b]).trim();
+  let start = 0;
+  while (start < ends.length - 1) {
+    // Bound the probe size even when processing a book in a single block.
+    let lo = start + 1;
+    let hi = Math.min(ends.length - 1, start + 256);
+    while (lo < hi) {
+      const mid = Math.ceil((lo + hi) / 2);
+      const candidate = span(start, mid);
+      if (candidate.length <= MAX_INPUT_CHARACTERS && count(candidate) <= 256) lo = mid;
+      else hi = mid - 1;
+    }
+    const end = lo;
+    const passage = span(start, end);
+    if (passage.length > MAX_INPUT_CHARACTERS || count(passage) > 256) {
+      throw new Error('Unable to split this passage within the model input limit.');
+    }
+    yield passage;
+    if (end === ends.length - 1) break;
+
+    // Longest suffix within the overlap budget, without cutting a word.
+    lo = Math.max(start + 1, end - 50);
+    hi = end;
+    while (lo < hi) {
+      const mid = Math.floor((lo + hi) / 2);
+      if (count(span(mid, end)) <= 50) hi = mid;
+      else lo = mid + 1;
+    }
+    start = lo;
+  }
 }
 
-/**
- * Splits an ExtractedDocument into overlapping sliding-window chunks for fine-grained semantic retrieval.
- * Respects block boundaries (headings, code blocks, paragraphs) where possible.
- */
-export function chunkDocument(
-  doc: ExtractedDocument,
-  options: ChunkingOptions = {}
-): DocumentChunk[] {
-  const windowWords = options.windowWords ?? 256;
-  const overlapWords = options.overlapWords ?? 50;
+export function chunkDocument(doc: ExtractedDocument, count: CountTokens): DocumentChunk[] {
   const chunks: DocumentChunk[] = [];
-
-  let chunkIndex = 0;
-
-  // Process block-by-block to preserve semantic boundaries
-  for (const block of doc.blocks) {
-    const words = block.text.split(/\s+/).filter(Boolean);
-    if (words.length === 0) continue;
-
-    // If block fits within one window
-    if (words.length <= windowWords) {
+  const blocks = doc.blocks.some(block => block.text.trim()) ? doc.blocks : [{ text: doc.text }];
+  for (const block of blocks) {
+    if (!block.text.trim()) continue;
+    for (const text of windows(block.text, count)) {
+      const chunkIndex = chunks.length;
       chunks.push({
-        id: `${doc.id}-chk-${chunkIndex++}`,
+        id: `${doc.id}-chk-${chunkIndex}`,
         documentId: doc.id,
-        chunkIndex: chunkIndex - 1,
-        text: block.text,
-        heading: block.heading,
-        page: block.page,
-        wordCount: words.length,
+        chunkIndex,
+        text,
+        heading: 'heading' in block ? block.heading : undefined,
+        page: 'page' in block ? block.page : undefined,
+        wordCount: text.trim().split(/\s+/).length,
       });
-      continue;
-    }
-
-    // Otherwise apply sliding-window with overlap
-    let start = 0;
-    while (start < words.length) {
-      const end = Math.min(start + windowWords, words.length);
-      const chunkWords = words.slice(start, end);
-      const chunkText = chunkWords.join(' ');
-
-      chunks.push({
-        id: `${doc.id}-chk-${chunkIndex++}`,
-        documentId: doc.id,
-        chunkIndex: chunkIndex - 1,
-        text: chunkText,
-        heading: block.heading,
-        page: block.page,
-        wordCount: chunkWords.length,
-      });
-
-      if (end >= words.length) break;
-      start += Math.max(1, windowWords - overlapWords);
     }
   }
-
-  // Fallback if no blocks produced chunks
-  if (chunks.length === 0 && doc.text.trim()) {
-    const words = doc.text.split(/\s+/).filter(Boolean);
-    let start = 0;
-    while (start < words.length) {
-      const end = Math.min(start + windowWords, words.length);
-      const chunkWords = words.slice(start, end);
-
-      chunks.push({
-        id: `${doc.id}-chk-${chunkIndex++}`,
-        documentId: doc.id,
-        chunkIndex: chunkIndex - 1,
-        text: chunkWords.join(' '),
-        wordCount: chunkWords.length,
-      });
-
-      if (end >= words.length) break;
-      start += Math.max(1, windowWords - overlapWords);
-    }
-  }
-
   return chunks;
 }

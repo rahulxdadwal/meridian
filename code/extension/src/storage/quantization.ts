@@ -3,7 +3,7 @@ import type { QuantizedVector } from '../shared/contracts';
 /**
  * Scalar Quantization (SQ8) utility for dense embedding vectors.
  * Quantizes Float32 vectors (384 dimensions) into signed Int8 [-128..127].
- * Reduces memory & storage footprint by ~74.5% (>70% NFR-4 target) with minimal cosine error (< 0.005).
+ * Storage packs these integer values into one signed byte per component.
  */
 
 export function quantizeVector(

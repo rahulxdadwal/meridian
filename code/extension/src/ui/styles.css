@@ -365,6 +365,7 @@ section {
   user-select: none;
 }
 .world {
+  will-change: transform;
   transform-origin: 0 0;
 }
 .paper {
@@ -538,6 +539,10 @@ dd {
   justify-content: stretch;
   text-align: left;
   gap: 8px;
+}
+.passage[aria-current="true"] {
+  border-left: 3px solid var(--rust);
+  background: var(--cream);
 }
 .match-excerpt {
   font: 17px/1.5 var(--serif);

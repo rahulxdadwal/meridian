@@ -27,6 +27,7 @@ interface PassageInspectorProps {
   item: CanvasItem;
   graph: TopicGraph;
   startRelated?: boolean;
+  matchedChunkId?: string;
   onSelect: (item: CanvasItem) => void;
   onClose: () => void;
   onTogglePin: (item: CanvasItem) => void;
@@ -37,6 +38,7 @@ export function PassageInspector({
   item,
   graph,
   startRelated,
+  matchedChunkId,
   onSelect,
   onClose,
   onTogglePin,
@@ -46,7 +48,7 @@ export function PassageInspector({
   const [doc, setDoc] = useState<ExtractedDocument | null>(null);
   const [chunks, setChunks] = useState<DocumentChunk[]>([]);
   const [activeTab, setActiveTab] = useState<'blocks' | 'chunks' | 'related'>(
-    startRelated ? 'related' : 'blocks',
+    startRelated ? 'related' : matchedChunkId ? 'chunks' : 'blocks',
   );
   const related = graph.related.get(item.id) ?? [];
 
@@ -68,6 +70,11 @@ export function PassageInspector({
       active = false;
     };
   }, [item.id]);
+
+  const match = useRef<HTMLElement>(null);
+  useLayoutEffect(() => {
+    if (activeTab === 'chunks') match.current?.scrollIntoView({ block: 'center' });
+  }, [chunks, activeTab]);
 
   const panel = useRef<HTMLDialogElement>(null);
   // Close before React removes the dialog so the browser restores focus.
@@ -220,9 +227,11 @@ export function PassageInspector({
             <DocumentBody doc={doc} title={item.title} />
           ) : chunks.length ? (
             chunks.map((c, i) => (
-              <article className="reading-card passage" key={c.id}>
+              <article className="reading-card passage" key={c.id}
+                ref={c.id === matchedChunkId ? match : undefined}
+                aria-current={c.id === matchedChunkId || undefined}>
                 <small>
-                  Passage {i + 1}
+                  {c.id === matchedChunkId && 'Search match · '}Passage {i + 1}
                   {c.page ? ' / Page ' + c.page : ''}
                 </small>
                 {c.heading && <h3>{c.heading}</h3>}

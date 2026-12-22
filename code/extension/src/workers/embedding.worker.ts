@@ -1,4 +1,5 @@
 /// <reference lib="webworker" />
+import { chunkDocument } from '../extraction/chunker';
 import { env, pipeline, type FeatureExtractionPipeline } from '@huggingface/transformers';
 import {
   EMBEDDING_DIMENSIONS, EMBEDDING_MODEL, MAX_INPUT_CHARACTERS,
@@ -41,11 +42,18 @@ const send = (message: EmbeddingResponse) => scope.postMessage(message);
 
 async function embed(request: EmbeddingRequest) {
   try {
+    if (request.type === 'chunk') {
+      const { tokenizer } = await getExtractor();
+      const chunks = chunkDocument(request.doc, text =>
+        tokenizer.tokenize(text, { add_special_tokens: false }).length);
+      send({ type: 'chunks', id: request.id, chunks });
+      return;
+    }
     if (request.type !== 'embed' || typeof request.text !== 'string' || !request.text.trim()) {
       throw new Error('Enter non-empty text to embed.');
     }
     if (request.text.length > MAX_INPUT_CHARACTERS) {
-      throw new Error(`Text must be at most ${MAX_INPUT_CHARACTERS} characters. Deep chunking comes in Milestone 4.`);
+      throw new Error(`Text must be at most ${MAX_INPUT_CHARACTERS} characters.`);
     }
     const start = performance.now();
     send({ type: 'progress', id: request.id, message: 'Loading packaged model and WASM runtime…' });

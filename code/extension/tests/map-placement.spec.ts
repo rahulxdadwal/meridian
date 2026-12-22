@@ -109,7 +109,7 @@ test('the map repairs saved overlaps and keeps cards separate through drag, arro
       buffer: Buffer.from(
         JSON.stringify({
           schemaVersion: '1.0.0',
-          documents: [],
+          documents: [first, second].map(card => ({ ...card, text: card.excerpt, blocks: [] })),
           canvasItems: [first, second],
         }),
       ),

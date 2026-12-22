@@ -75,7 +75,7 @@ test('Unit: Token chunker creates sliding-window chunks with overlap', async () 
   const longText = Array.from({ length: 600 }, (_, i) => `word${i}`).join(' ');
   const doc = extractSnippet(longText, { title: 'Long Text' });
 
-  const chunks = chunkDocument(doc, { windowWords: 256, overlapWords: 50 });
+  const chunks = chunkDocument(doc, text => text.split(/\s+/).length);
   expect(chunks.length).toBe(3);
   expect(chunks[0].chunkIndex).toBe(0);
   expect(chunks[0].wordCount).toBe(256);

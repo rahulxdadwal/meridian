@@ -51,7 +51,7 @@ export interface QuantizedVector {
   dimensions: number;
   scale: number;
   min: number;
-  quantized: number[]; // Serialized Int8 representation for cross-boundary IDB persistence
+  quantized: number[] | Int8Array; // Legacy JSON arrays and packed IndexedDB values
 }
 
 export interface StoredSnapshot {
@@ -67,6 +67,7 @@ export interface SearchResult {
   sourceUrl?: string;
   sourceType: ExtractedDocument['sourceType'];
   score: number;
+  chunkId?: string;
   bestChunkText?: string;
   heading?: string;
 }
@@ -79,18 +80,18 @@ export interface EmbeddingResult {
   elapsedMs: number;
 }
 
-export type EmbeddingRequest = { type: 'embed'; id: string; text: string };
+export type EmbeddingRequest =
+  | { type: 'embed'; id: string; text: string }
+  | { type: 'chunk'; id: string; doc: ExtractedDocument };
 export type EmbeddingResponse =
+  | { type: 'chunks'; id: string; chunks: DocumentChunk[] }
   | { type: 'progress'; id: string; message: string }
   | { type: 'result'; id: string; result: EmbeddingResult }
   | { type: 'error'; id: string; message: string };
 
-export type ExtensionMessage =
-  | { type: 'capture-active-tab'; mode?: 'lightweight' | 'deep' }
-  | { type: 'capture-active-tab-result'; success: boolean; document?: ExtractedDocument; snapshotUrl?: string; error?: string };
-
 export interface PageCapture {
   type: 'index-captured-page';
+  snapshotUrl?: string;
   html: string;
   url: string;
   title: string;

@@ -69,7 +69,8 @@ test('map links track the cards, respect match strength, and update after remova
     // Give the error page an identical vector. It still must stay isolated.
     const embeddings = documents.map(({ id }) =>
       quantizeVector(
-        id === 'b' ? Float32Array.of(0.53, 0.85) : Float32Array.of(1, 0),
+        Float32Array.from({ length: 384 }, (_, i) =>
+          (id === 'b' ? [0.53, 0.85] : [1, 0])[i] ?? 0),
         { id, documentId: id },
       ),
     );
@@ -289,7 +290,7 @@ test('two saved profile tabs link across reloads even with dissimilar bodies and
     }));
     const embeddings = documents.map(({ id }, i) =>
       quantizeVector(
-        Float32Array.from(documents, (_, j) => Number(i === j)),
+        Float32Array.from({ length: 384 }, (_, j) => Number(i === j)),
         { id, documentId: id },
       ),
     );

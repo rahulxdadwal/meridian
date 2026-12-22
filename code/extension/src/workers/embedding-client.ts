@@ -1,9 +1,10 @@
-import type { EmbeddingRequest, EmbeddingResponse, EmbeddingResult } from '../shared/contracts';
+import type { ExtractedDocument, DocumentChunk, EmbeddingRequest, EmbeddingResponse, EmbeddingResult } from '../shared/contracts';
 
 export class EmbeddingClient {
   private readonly worker = new Worker(new URL('./embedding.worker.ts', import.meta.url), { type: 'module' });
   private readonly pending = new Map<string, {
-    resolve: (result: EmbeddingResult) => void;
+    resolve?: (result: EmbeddingResult) => void;
+    chunks?: (chunks: DocumentChunk[]) => void;
     reject: (reason: Error) => void;
     progress?: (message: string) => void;
   }>();
@@ -15,11 +16,21 @@ export class EmbeddingClient {
       if (!request) return;
       if (data.type === 'progress') { request.progress?.(data.message); return; }
       this.pending.delete(data.id);
-      if (data.type === 'result') request.resolve(data.result);
+      if (data.type === 'chunks') request.chunks?.(data.chunks);
+      else if (data.type === 'result') request.resolve?.(data.result);
       else request.reject(new Error(data.message));
     };
     this.worker.onerror = () => this.fail(new Error('Embedding worker failed. Check packaged assets and reload Meridian.'));
     this.worker.onmessageerror = () => this.fail(new Error('Embedding worker response could not be read.'));
+  }
+
+  chunk(doc: ExtractedDocument): Promise<DocumentChunk[]> {
+    if (this.disposed) return Promise.reject(new Error('Embedding client is closed.'));
+    const id = crypto.randomUUID();
+    return new Promise((chunks, reject) => {
+      this.pending.set(id, { chunks, reject });
+      this.worker.postMessage({ type: 'chunk', id, doc } satisfies EmbeddingRequest);
+    });
   }
 
   embed(text: string, progress?: (message: string) => void): Promise<EmbeddingResult> {

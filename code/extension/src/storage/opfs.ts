@@ -22,9 +22,30 @@ export class SnapshotStore {
     return this.opfsAvailable;
   }
 
-  async saveSnapshot(id: string, dataUrl: string): Promise<void> {
-    const hasOpfs = await this.checkOpfs();
+  // Explicit deletion is independent of preview age and pin state.
+  async removeFiles(id?: string) {
+    if (!(await this.checkOpfs())) return;
+    try {
+      const root = await navigator.storage.getDirectory();
+      if (id === undefined) {
+        await root.removeEntry('snapshots', { recursive: true });
+      } else {
+        const dir = await root.getDirectoryHandle('snapshots');
+        await dir.removeEntry(id + '.webp');
+      }
+    } catch (error) {
+      if (!(error instanceof DOMException && error.name === 'NotFoundError')) throw error;
+    }
+  }
 
+  async saveSnapshot(id: string, dataUrl: string): Promise<void> {
+    const bitmap = await createImageBitmap(await (await fetch(dataUrl)).blob());
+    const scale = Math.min(1, 960 / bitmap.width);
+    const canvas = new OffscreenCanvas(Math.round(bitmap.width * scale), Math.round(bitmap.height * scale));
+    canvas.getContext('2d')!.drawImage(bitmap, 0, 0, canvas.width, canvas.height);
+    bitmap.close();
+    const blob = await canvas.convertToBlob({ type: 'image/webp', quality: 0.8 });
+    const hasOpfs = await this.checkOpfs();
     if (hasOpfs) {
       try {
         const root = await navigator.storage.getDirectory();
@@ -32,9 +53,6 @@ export class SnapshotStore {
         const fileHandle = await snapshotsDir.getFileHandle(`${id}.webp`, { create: true });
         const writable = await fileHandle.createWritable();
 
-        // Convert dataUrl to blob/arrayBuffer
-        const res = await fetch(dataUrl);
-        const blob = await res.blob();
         await writable.write(blob);
         await writable.close();
         return;
@@ -43,7 +61,12 @@ export class SnapshotStore {
       }
     }
 
-    // Fallback: save to IndexedDB snapshots table
+    dataUrl = await new Promise<string>((resolve, reject) => {
+      const reader = new FileReader();
+      reader.onload = () => resolve(String(reader.result));
+      reader.onerror = () => reject(reader.error);
+      reader.readAsDataURL(blob);
+    });
     const db = await this.openIdb();
     return new Promise((resolve, reject) => {
       const tx = db.transaction('snapshots', 'readwrite');
@@ -54,8 +77,8 @@ export class SnapshotStore {
         timestamp: Date.now(),
       };
       tx.objectStore('snapshots').put(record);
-      tx.oncomplete = () => resolve();
-      tx.onerror = () => reject(tx.error);
+      tx.oncomplete = () => { db.close(); resolve(); };
+      tx.onabort = () => { db.close(); reject(tx.error); };
     });
   }
 

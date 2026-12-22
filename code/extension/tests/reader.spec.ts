@@ -40,7 +40,7 @@ test('source reader groups sections and keeps passages in document order', async
         'Return at high tide.',
       ].join('\n'),
     );
-    const chunks = chunkDocument(doc);
+    const chunks = chunkDocument(doc, text => text.split(/\s+/).length);
     const item = {
       id: doc.id,
       title: doc.title,

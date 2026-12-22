@@ -23,7 +23,10 @@ import {
   extractWebpageFromHtml,
 } from '../extraction';
 import { db, snapshotStore } from '../storage';
-import { saveSource } from '../storage/save-source';
+import { sourceUrl } from '../shared/source-url';
+import { capturePreview } from '../shared/preview';
+import { withWorkspaceLock } from '../storage/db';
+import { matchingPage, saveSource } from '../storage/save-source';
 import { searchEngine } from '../search';
 import {
   exportStandaloneHtml,
@@ -67,7 +70,7 @@ export function App() {
   // Storage and Workspace State
   const [canvasItems, setCanvasItems] = useState<CanvasItem[]>([]);
   const [selectedItem, setSelectedItem] = useState<
-    (CanvasItem & { showRelated?: boolean }) | null
+    (CanvasItem & { showRelated?: boolean; chunkId?: string }) | null
   >(null);
   const [indexRevision, setIndexRevision] = useState(0);
   const graph = useTopicLinks(canvasItems, indexRevision);
@@ -77,7 +80,8 @@ export function App() {
     documentsCount: 0,
     canvasItemsCount: 0,
     embeddingsCount: 0,
-    estimatedSavedBytes: 0,
+    usage: undefined as number | undefined,
+    quota: undefined as number | undefined,
   });
 
   // Search State
@@ -176,9 +180,19 @@ export function App() {
     }
   }
 
+  const searchGeneration = useRef(0);
+  function resetResults() {
+    searchGeneration.current++;
+    setIsSearching(false);
+    setSearchResults([]);
+    setSearchLatency(null);
+    setSelectedItem(null);
+  }
+
   // --- Semantic Cosine Search Execution ---
   async function handleSearch() {
     if (!client.current || !searchQuery.trim()) return;
+    const generation = ++searchGeneration.current;
     setIsSearching(true);
     try {
       const queryEmb = await client.current.embed(searchQuery.trim());
@@ -189,12 +203,13 @@ export function App() {
           minScore: 0.05,
         },
       );
+      if (generation !== searchGeneration.current) return;
       setSearchResults(results);
       setSearchLatency(searchLatencyMs);
     } catch (err) {
       setError(err instanceof Error ? err.message : String(err));
     } finally {
-      setIsSearching(false);
+      if (generation === searchGeneration.current) setIsSearching(false);
     }
   }
 
@@ -239,8 +254,24 @@ export function App() {
   ) {
     if (!client.current) throw new Error('Embedding engine client not ready.');
 
-    await saveSource(client.current, doc, mode, snapshotUrl);
+    const previous = doc.sourceType === 'webpage'
+      ? matchingPage(await db.listCanvasItems(), doc.sourceUrl) : undefined;
+    if (previous && !window.confirm(
+      'This page is already saved. Update its content and search index? Its position and pin will be kept.',
+    )) {
+      setCaptureStatus('Already on your map. The saved page is unchanged.');
+      return false;
+    }
+    const outcome = await saveSource(client.current, doc, mode, snapshotUrl, previous?.id);
+    if (outcome === 'duplicate') {
+      setCaptureStatus('This page is already on your map.');
+      await refreshWorkspace();
+      return false;
+    }
+    if (previous) resetResults();
+    setIndexRevision(n => n + 1);
     await refreshWorkspace();
+    return true;
   }
 
   // --- Manual Ingestion Handler ---
@@ -267,7 +298,7 @@ export function App() {
         throw new Error('Please select a PDF file using the file selector.');
       }
 
-      await processAndSaveDocument(doc, undefined, importMode);
+      if (!await processAndSaveDocument(doc, undefined, importMode)) return;
       setCaptureStatus(
         `Successfully saved "${doc.title}" to Meridian workspace.`,
       );
@@ -297,7 +328,7 @@ export function App() {
         sourceUrl: file.name,
       });
 
-      await processAndSaveDocument(doc, undefined, importMode);
+      if (!await processAndSaveDocument(doc, undefined, importMode)) return;
       setCaptureStatus(
         `Successfully parsed PDF "${doc.title}" (${doc.blocks.length} blocks).`,
       );
@@ -380,238 +411,54 @@ export function App() {
     }
   }
 
-  // Helper: Direct capture from extension page without background messaging dependency
-  async function captureTargetTabDirectly(requestedUrl?: string): Promise<{
-    html: string;
-    url: string;
-    title: string;
-    snapshotUrl?: string;
-  }> {
-    if (typeof chrome === 'undefined' || !chrome.tabs) {
-      throw new Error('Chrome extension tabs API is not available.');
-    }
-
-    const currentTab = (await chrome.tabs.getCurrent?.()) || null;
-    const allTabs = await chrome.tabs.query({});
-
-    // Filter out our own Meridian extension tab and internal browser system URLs
-    const candidateTabs = allTabs.filter((t) => {
-      if (currentTab && t.id === currentTab.id) return false;
-      const url = t.url || t.pendingUrl;
-      if (
-        url &&
-        (url.startsWith('chrome://') ||
-          url.startsWith('chrome-extension://') ||
-          url.startsWith('devtools://') ||
-          url.startsWith('about:') ||
-          url.startsWith('edge://'))
-      ) {
-        return false;
-      }
-      return true;
+  async function captureTargetTabDirectly(requestedUrl?: string) {
+    const key = sourceUrl(requestedUrl)?.href;
+    const tabs = await chrome.tabs.query({ currentWindow: true });
+    const candidates = tabs.filter(tab => {
+      const url = sourceUrl(tab.url);
+      return tab.id != null && url && (!key || key === url.href);
     });
-
-    if (candidateTabs.length === 0) {
-      throw new Error(
-        'No open web page found in browser tabs. You can also paste the URL directly into the URL field above.',
-      );
-    }
-
-    // If a specific URL was requested, prioritize the open tab that matches that URL
-    if (requestedUrl) {
-      const cleanReq = requestedUrl
-        .toLowerCase()
-        .replace(/^https?:\/\//, '')
-        .replace(/\/$/, '');
-      candidateTabs.sort((a, b) => {
-        const uA = (a.url || a.pendingUrl || '').toLowerCase();
-        const uB = (b.url || b.pendingUrl || '').toLowerCase();
-        const matchA =
-          uA.includes(cleanReq) ||
-          (cleanReq.includes('wikipedia.org/wiki/') &&
-            uA.includes(cleanReq.split('wikipedia.org/wiki/')[1] || ''));
-        const matchB =
-          uB.includes(cleanReq) ||
-          (cleanReq.includes('wikipedia.org/wiki/') &&
-            uB.includes(cleanReq.split('wikipedia.org/wiki/')[1] || ''));
-        if (matchA && !matchB) return -1;
-        if (!matchA && matchB) return 1;
-        return 0;
-      });
-    } else {
-      // Prioritize active tab in other windows or highest lastAccessed
-      candidateTabs.sort((a, b) => {
-        if (a.active && !b.active) return -1;
-        if (!a.active && b.active) return 1;
-        return (b.lastAccessed ?? 0) - (a.lastAccessed ?? 0);
-      });
-    }
-
-    // Try candidate tabs to extract DOM
-    let extracted: {
-      html: string;
-      url: string;
-      title: string;
-      snapshotUrl?: string;
-    } | null = null;
-    let lastError: Error | null = null;
-
-    for (const targetTab of candidateTabs) {
-      if (!targetTab.id) continue;
-      try {
-        let snapshotUrl: string | undefined;
-        if (chrome.tabs.captureVisibleTab && targetTab.windowId) {
-          try {
-            snapshotUrl = await chrome.tabs.captureVisibleTab(
-              targetTab.windowId,
-              { format: 'png' },
-            );
-          } catch {
-            // non-fatal
-          }
-        }
-
-        if (chrome.scripting && chrome.scripting.executeScript) {
-          const results = await chrome.scripting.executeScript({
-            target: { tabId: targetTab.id },
-            func: () => ({
-              html: document.documentElement.outerHTML,
-              url: window.location.href,
-              title: document.title,
-            }),
-          });
-
-          const pageData = results[0]?.result;
-          if (pageData && pageData.html) {
-            extracted = {
-              html: pageData.html,
-              url: pageData.url || targetTab.url || '',
-              title: pageData.title || targetTab.title || 'Untitled Web Page',
-              snapshotUrl,
-            };
-            break;
-          }
-        }
-      } catch (tabErr) {
-        lastError =
-          tabErr instanceof Error ? tabErr : new Error(String(tabErr));
-      }
-    }
-
-    if (!extracted) {
-      // If scripting injection was blocked on the tab, but the tab has a valid http/https url:
-      const tabWithUrl = candidateTabs.find((t) => {
-        const u = t.url || t.pendingUrl;
-        return u && /^https?:\/\//i.test(u);
-      });
-      if (tabWithUrl) {
-        const tabUrl = tabWithUrl.url || tabWithUrl.pendingUrl || '';
-        const fetched = await fetchWebpageHtml(tabUrl);
-        return {
-          html: fetched.html,
-          url: tabUrl,
-          title: tabWithUrl.title || fetched.title || 'Untitled Web Page',
-        };
-      }
-      throw (
-        lastError ||
-        new Error(
-          'Could not extract content from open tabs. You can paste the URL directly into the URL field.',
-        )
-      );
-    }
-
-    return extracted;
+    candidates.sort((a, b) => (b.lastAccessed ?? 0) - (a.lastAccessed ?? 0));
+    const target = candidates[0];
+    if (!target?.id) return;
+    const [result] = await chrome.scripting.executeScript({
+      target: { tabId: target.id },
+      func: () => ({
+        html: document.documentElement.outerHTML,
+        url: location.href,
+        title: document.title,
+      }),
+    });
+    const page = result?.result;
+    if (!page?.html || page.url !== target.url) return;
+    return { ...page, snapshotUrl: await capturePreview(target.id, page.url) };
   }
 
-  // --- Browser Extension Tab Capture Handler ---
   async function handleTabCapture() {
     setBusy(true);
     setCaptureStatus('Extracting content from web page…');
     try {
-      let capturedData: {
-        html: string;
-        url: string;
-        title: string;
-        snapshotUrl?: string;
-      } | null = null;
-
-      let trimmedUrl = captureUrl.trim();
-      if (
-        trimmedUrl &&
-        !/^https?:\/\//i.test(trimmedUrl) &&
-        (trimmedUrl.includes('.') || trimmedUrl.startsWith('localhost'))
-      ) {
-        trimmedUrl = `https://${trimmedUrl}`;
-      }
-
-      // Step 1: If tab is already open in browser, extract DOM directly (instant, zero network, zero CORS)
-      if (typeof chrome !== 'undefined' && chrome.tabs) {
-        try {
-          capturedData = await captureTargetTabDirectly(
-            trimmedUrl || undefined,
-          );
-        } catch {
-          // Tab direct capture fallback below
+      let url = captureUrl.trim();
+      if (url && !/^https?:\/\//i.test(url)) {
+        if (!/^[^\s/:]+\.[^\s/:]+|^localhost(?:[:/]|$)/i.test(url)) {
+          throw new Error('Enter a valid web address.');
         }
+        url = 'https://' + url;
       }
-
-      // Step 2: If not extracted from an open tab, fetch via Wikipedia REST / background service worker
+      if (url && !sourceUrl(url)) throw new Error('Enter a valid web address.');
+      let capturedData = await captureTargetTabDirectly(url).catch(() => undefined);
       if (!capturedData) {
-        if (trimmedUrl && /^https?:\/\//i.test(trimmedUrl)) {
-          setCaptureStatus(`Fetching content from ${trimmedUrl}…`);
-          const { html, title } = await fetchWebpageHtml(trimmedUrl);
-          capturedData = {
-            html,
-            url: trimmedUrl,
-            title: importTitle || title || trimmedUrl,
-          };
-        } else {
-          // Fallback to background worker active tab capture
-          if (
-            typeof chrome !== 'undefined' &&
-            chrome.runtime &&
-            chrome.runtime.sendMessage
-          ) {
-            const response = await new Promise<any>((resolve, reject) => {
-              chrome.runtime.sendMessage(
-                { type: 'capture-active-tab', mode: importMode },
-                (res) => {
-                  if (chrome.runtime.lastError) {
-                    reject(new Error(chrome.runtime.lastError.message));
-                  } else {
-                    resolve(res);
-                  }
-                },
-              );
-            });
-
-            if (response && response.success) {
-              capturedData = response;
-            } else {
-              throw new Error(
-                response?.error ||
-                  'Unable to capture open tab. Please open a webpage in another tab.',
-              );
-            }
-          } else {
-            throw new Error(
-              'Chrome extension APIs unavailable. Please paste the webpage URL into the field above.',
-            );
-          }
-        }
+        if (!url) throw new Error('No accessible web page found. Open a page or paste its address.');
+        setCaptureStatus('Fetching content from ' + url + '…');
+        const { html, title } = await fetchWebpageHtml(url);
+        capturedData = { html, title: title || url, url, snapshotUrl: undefined };
       }
-
-      if (!capturedData || !capturedData.html) {
-        throw new Error('No content could be extracted from the target page.');
-      }
-
       const doc = extractWebpageFromHtml(capturedData.html, {
         url: capturedData.url,
         fallbackTitle: capturedData.title,
       });
 
-      await processAndSaveDocument(doc, capturedData.snapshotUrl, importMode);
+      if (!await processAndSaveDocument(doc, capturedData.snapshotUrl, importMode)) return;
       setCaptureStatus(`Successfully captured and indexed "${doc.title}"`);
       setCaptureUrl('');
     } catch (err) {
@@ -650,10 +497,34 @@ export function App() {
 
   async function deleteItem(id: string) {
     if (!window.confirm('Delete this source and its indexed passages?')) return;
-    await db.deleteDocument(id);
-    setSelectedItem(null);
-    setSearchResults((results) => results.filter((r) => r.documentId !== id));
-    await refreshWorkspace();
+    try {
+      await withWorkspaceLock(async () => {
+        await snapshotStore.removeFiles(id);
+        await db.deleteDocument(id);
+      });
+      resetResults();
+      await refreshWorkspace();
+    } catch {
+      setError('Could not finish deleting this source. Please try again.');
+    }
+  }
+
+  async function clearWorkspace() {
+    if (!window.confirm('Delete all sources, indexed passages and previews? This cannot be undone.')) return;
+    setBusy(true);
+    try {
+      await withWorkspaceLock(async () => {
+        await snapshotStore.removeFiles();
+        await db.clearWorkspace();
+      });
+      resetResults();
+      await refreshWorkspace();
+      setCaptureStatus('All sources, indexed passages and previews deleted.');
+    } catch {
+      setError('Could not finish deleting workspace data. Please try again.');
+    } finally {
+      setBusy(false);
+    }
   }
 
   // --- Workspace JSON Import Handler ---
@@ -664,8 +535,12 @@ export function App() {
     if (!file) return;
 
     try {
+      setBusy(true);
+      setError('');
+      setCaptureStatus('');
       const textData = await file.text();
       const res = await importWorkspaceJson(textData);
+      resetResults();
       setIndexRevision((n) => n + 1);
       setCaptureStatus(
         `Restored ${res.documentsRestored} documents, ${res.itemsRestored} cards, and ${res.embeddingsRestored} vectors!`,
@@ -676,6 +551,7 @@ export function App() {
         `Workspace import failed: ${err instanceof Error ? err.message : String(err)}`,
       );
     } finally {
+      setBusy(false);
       if (importFileRef.current) importFileRef.current.value = '';
     }
   }
@@ -688,6 +564,7 @@ export function App() {
       pinnedIds,
       7 * 24 * 60 * 60 * 1000,
     );
+    await refreshWorkspace();
     setCaptureStatus(`Purged ${count} unpinned snapshots older than 7 days.`);
   }
 
@@ -1051,7 +928,7 @@ export function App() {
                         const matchItem = canvasItems.find(
                           (i) => i.id === res.documentId,
                         );
-                        if (matchItem) setSelectedItem(matchItem);
+                        if (matchItem) setSelectedItem({ ...matchItem, chunkId: res.chunkId });
                       }}
                     >
                       <div className="card-header">
@@ -1096,7 +973,7 @@ export function App() {
               <h2 id="capture-heading">Add source</h2>
               <p className="hint">
                 Paste a web address or leave the field blank to capture your
-                active tab.
+                most recently visited web tab in this window.
               </p>
 
               <div
@@ -1272,6 +1149,7 @@ export function App() {
                       Import Workspace JSON
                       <input
                         ref={importFileRef}
+                        disabled={busy}
                         type="file"
                         accept=".json,application/json"
                         className="sr"
@@ -1287,8 +1165,10 @@ export function App() {
                   <h3>Local storage</h3>
                   <p className="hint">
                     {stats.documentsCount} sources, {stats.embeddingsCount}{' '}
-                    vectors. Compression saves{' '}
-                    {(stats.estimatedSavedBytes / 1024).toFixed(1)} KB. Unpinned
+                    vectors.{' '}
+                    {stats.usage != null && stats.quota != null &&
+                      `Using about ${(stats.usage / 1048576).toFixed(2)} MB of ${(stats.quota / 1073741824).toFixed(1)} GB of local storage. `}
+                    Unpinned{' '}
                     previews older than 7 days are removed when the workspace
                     opens. Pinned previews are kept.
                   </p>
@@ -1301,18 +1181,8 @@ export function App() {
                     </button>
                     <button
                       className="danger"
-                      onClick={async () => {
-                        if (
-                          window.confirm(
-                            'Delete all sources and their indexed passages? This cannot be undone.',
-                          )
-                        ) {
-                          for (const item of canvasItems) {
-                            await db.deleteDocument(item.id);
-                          }
-                          await refreshWorkspace();
-                        }
-                      }}
+                      disabled={busy}
+                      onClick={() => void clearWorkspace()}
                     >
                       Delete workspace data
                     </button>
@@ -1387,6 +1257,7 @@ export function App() {
           key={selectedItem.id}
           graph={graph}
           startRelated={selectedItem.showRelated}
+          matchedChunkId={selectedItem.chunkId}
           onSelect={setSelectedItem}
           item={
             canvasItems.find((i) => i.id === selectedItem.id) ?? selectedItem

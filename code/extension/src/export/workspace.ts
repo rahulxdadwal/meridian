@@ -1,4 +1,5 @@
-import { db } from '../storage/db';
+import { parseWorkspace } from './validate';
+import { db, withWorkspaceLock } from '../storage/db';
 import type { CanvasItem, DocumentChunk, ExtractedDocument, QuantizedVector } from '../shared/contracts';
 
 export interface MeridianWorkspaceBundle {
@@ -15,26 +16,13 @@ export interface MeridianWorkspaceBundle {
  * Serializes the complete local workspace into a versioned JSON bundle.
  */
 export async function exportWorkspaceJson(): Promise<string> {
-  const [documents, canvasItems, embeddings] = await Promise.all([
-    db.listDocuments(),
-    db.listCanvasItems(),
-    db.listQuantizedVectors(),
-  ]);
-
-  const allChunks: DocumentChunk[] = [];
-  for (const doc of documents) {
-    const chunks = await db.getChunksByDocumentId(doc.id);
-    allChunks.push(...chunks);
-  }
-
+  const records = await db.readWorkspace();
   const bundle: MeridianWorkspaceBundle = {
     schemaVersion: '1.0.0',
     exportedAt: Date.now(),
     generator: 'Meridian Latent Cartographer v1.1.0',
-    documents,
-    chunks: allChunks,
-    canvasItems,
-    embeddings,
+    ...records,
+    embeddings: records.embeddings.map(v => ({ ...v, quantized: Array.from(v.quantized) })),
   };
 
   const jsonStr = JSON.stringify(bundle, null, 2);
@@ -50,29 +38,8 @@ export async function importWorkspaceJson(rawJson: string): Promise<{
   itemsRestored: number;
   embeddingsRestored: number;
 }> {
-  const bundle = JSON.parse(rawJson) as Partial<MeridianWorkspaceBundle>;
-  if (!bundle.schemaVersion || !Array.isArray(bundle.documents) || !Array.isArray(bundle.canvasItems)) {
-    throw new Error('Invalid Meridian workspace bundle format.');
-  }
-
-  for (const doc of bundle.documents) {
-    await db.saveDocument(doc);
-  }
-
-  if (Array.isArray(bundle.chunks)) {
-    await db.saveChunks(bundle.chunks);
-  }
-
-  for (const item of bundle.canvasItems) {
-    await db.saveCanvasItem(item);
-  }
-
-  if (Array.isArray(bundle.embeddings)) {
-    for (const emb of bundle.embeddings) {
-      await db.saveQuantizedVector(emb);
-    }
-  }
-
+  const bundle = parseWorkspace(rawJson);
+  await withWorkspaceLock(() => db.mergeWorkspace(bundle));
   return {
     documentsRestored: bundle.documents.length,
     itemsRestored: bundle.canvasItems.length,
@@ -84,55 +51,44 @@ export async function importWorkspaceJson(rawJson: string): Promise<{
  * Generates a self-contained, standalone HTML file that can be opened in any web browser without server dependencies.
  */
 export async function exportStandaloneHtml(): Promise<string> {
-  const [documents, canvasItems] = await Promise.all([
-    db.listDocuments(),
-    db.listCanvasItems(),
-  ]);
-
-  const dataPayload = JSON.stringify({ documents, canvasItems });
-
-  const html = `<!DOCTYPE html>
-<html lang="en">
-<head>
-  <meta charset="UTF-8">
-  <title>Meridian Spatial Workspace — Standalone Archive</title>
-  <style>
-    body { font-family: system-ui, -apple-system, sans-serif; margin: 0; background: #f4f6f3; color: #172a29; }
-    header { background: #1b4332; color: #ffffff; padding: 16px 24px; display: flex; justify-content: space-between; align-items: center; }
-    h1 { margin: 0; font-size: 20px; }
-    .badge { background: #52b788; color: #1b4332; font-weight: bold; padding: 4px 8px; border-radius: 4px; font-size: 12px; }
-    #canvas-container { position: relative; width: 100vw; height: calc(100vh - 65px); overflow: auto; background: #ffffff; }
-    .card { position: absolute; width: 220px; min-height: 100px; padding: 12px; background: #ffffff; border: 1px solid #cde0d5; border-radius: 8px; box-shadow: 0 4px 10px rgba(0,0,0,0.06); font-size: 13px; }
-    .card-title { font-weight: bold; margin-bottom: 6px; font-size: 14px; }
-    .card-meta { font-size: 11px; color: #51635e; margin-bottom: 8px; }
-    .card-excerpt { font-size: 12px; color: #3a4a45; line-height: 1.4; }
-  </style>
-</head>
-<body>
-  <header>
-    <h1>🧭 Meridian Spatial Archive</h1>
-    <span class="badge">\${canvasItems.length} Artifacts Indexed</span>
-  </header>
-  <div id="canvas-container"></div>
-  <script>
-    const data = ${dataPayload};
-    const container = document.getElementById('canvas-container');
-    // The map can expand left and above its origin. Keep those cards scrollable.
-    const left = Math.min(0, ...data.canvasItems.map(item => item.position.x));
-    const topEdge = Math.min(0, ...data.canvasItems.map(item => item.position.y));
-    data.canvasItems.forEach(item => {
-      const el = document.createElement('div');
-      el.className = 'card';
-      el.style.left = (item.position.x - left + 40) + 'px';
-      el.style.top = (item.position.y - topEdge + 40) + 'px';
-      el.innerHTML = '<div class="card-title">' + (item.title || 'Untitled') + '</div>' +
-                     '<div class="card-meta">' + (item.sourceType || 'note').toUpperCase() + (item.pinned ? ' · 📌 Pinned' : '') + '</div>' +
-                     '<div class="card-excerpt">' + (item.excerpt || '') + '</div>';
-      container.appendChild(el);
-    });
-  </script>
-</body>
-</html>`;
+  const { documents, canvasItems } = await db.readWorkspace();
+  const byId = new Map(documents.map(doc => [doc.id, doc]));
+  const escape = (value: string) => value.replaceAll('&', '&amp;')
+    .replaceAll('<', '&lt;').replaceAll('>', '&gt;');
+  const left = canvasItems.reduce((min, item) => Math.min(min, item.position.x), 0);
+  const top = canvasItems.reduce((min, item) => Math.min(min, item.position.y), 0);
+  const cards = canvasItems.map((item, i) => `
+    <a href="#source-${i}" style="left:${item.position.x - left + 24}px;top:${item.position.y - top + 24}px">
+      <strong>${escape(item.title)}</strong>
+      <small>${escape(item.sourceType)}${item.pinned ? ' · Pinned' : ''}</small>
+      <span>${escape(item.excerpt)}</span>
+    </a>`).join('');
+  const reading = canvasItems.map((item, i) => `
+    <article id="source-${i}"><h2>${escape(item.title)}</h2>
+      <p>${escape(byId.get(item.id)?.text || item.excerpt)}</p>
+      <a href="#map">Back to map</a></article>`).join('');
+  // The archive works offline with scripts disabled. Source text never becomes markup.
+  const html = `<!doctype html>
+<html lang="en"><head><meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; base-uri 'none'">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Meridian research archive</title>
+<style>
+body{margin:0;background:#faf8f2;color:#302c24;font:16px/1.6 system-ui;overflow-wrap:anywhere}
+header,article{max-width:48rem;margin:auto;padding:1.5rem}
+article{border-bottom:1px solid #ded9cc}
+h1,h2,strong{font:500 2rem/1.15 Georgia,serif}
+a{color:#803d25}
+nav{position:relative;height:65vh;overflow:auto;background:#f2efe6}
+nav a{position:absolute;width:236px;height:152px;padding:14px;box-sizing:border-box;background:#fffefa;border:1px solid #ded9cc;border-radius:9px;color:inherit;text-decoration:none}
+nav a:focus-visible,nav a:hover{outline:2px solid #a43e20}
+small{color:#676f4b;display:block;margin:.4rem 0}
+strong,span{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow:hidden}
+strong{font-size:1.15rem}span{font-size:.88rem}p{white-space:pre-wrap}
+</style></head><body>
+<header id="map"><h1>Meridian research archive</h1>${canvasItems.length} saved sources</header>
+<nav aria-label="Research map">${cards}</nav>
+<main>${reading}</main></body></html>`;
 
   downloadFile(html, `meridian-archive-${new Date().toISOString().slice(0, 10)}.html`, 'text/html');
   return html;

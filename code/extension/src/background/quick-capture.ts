@@ -1,3 +1,4 @@
+import { capturePreview } from '../shared/preview';
 import type { CaptureOutcome, PageCapture } from '../shared/contracts';
 
 const menuId = 'meridian-capture-page';
@@ -68,7 +69,8 @@ async function readPage(
   ) {
     throw new Error('The selected page changed during capture.');
   }
-  return { type: 'index-captured-page', ...page };
+  const snapshotUrl = await capturePreview(tabId, page.url);
+  return { type: 'index-captured-page', ...page, snapshotUrl };
 }
 
 async function indexPage(page: PageCapture): Promise<CaptureOutcome> {

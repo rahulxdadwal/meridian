@@ -3,11 +3,29 @@ import type {
   DocumentChunk,
   ExtractedDocument,
   QuantizedVector,
-  StoredSnapshot,
 } from '../shared/contracts';
 
 const DB_NAME = 'meridian-db';
 const DB_VERSION = 1;
+
+export interface WorkspaceRecords {
+  documents: ExtractedDocument[];
+  canvasItems: CanvasItem[];
+  chunks: DocumentChunk[];
+  embeddings: QuantizedVector[];
+}
+
+const stores = ['documents', 'canvas_items', 'chunks', 'embeddings'];
+export function withWorkspaceLock<T>(work: () => Promise<T>) {
+  return navigator.locks.request('meridian-place-source', work);
+}
+
+function committed(tx: IDBTransaction): Promise<void> {
+  return new Promise((resolve, reject) => {
+    tx.oncomplete = () => resolve();
+    tx.onabort = () => reject(tx.error ?? new Error('Workspace update aborted.'));
+  });
+}
 
 export class MeridianDatabase {
   private dbPromise: Promise<IDBDatabase> | null = null;
@@ -64,36 +82,59 @@ export class MeridianDatabase {
     return this.dbPromise;
   }
 
-  // Commit the searchable source and its map card together, including when
-  // no workspace tab is open to report a partial indexing failure.
-  async saveIndexedSource(
-    doc: ExtractedDocument,
-    card: CanvasItem,
-    chunks: DocumentChunk[],
-    vectors: QuantizedVector[],
-  ): Promise<void> {
-    const db = await this.open();
-    return new Promise((resolve, reject) => {
-      const tx = db.transaction(['documents', 'canvas_items', 'chunks', 'embeddings'], 'readwrite');
-      tx.oncomplete = () => resolve();
-      tx.onabort = () => reject(tx.error);
-      tx.objectStore('documents').put(doc);
-      tx.objectStore('canvas_items').put(card);
-      for (const chunk of chunks) tx.objectStore('chunks').put(chunk);
-      for (const vector of vectors) tx.objectStore('embeddings').put(vector);
-    });
+  // Read all four stores at the same database revision, even during a capture.
+  async readWorkspace(): Promise<WorkspaceRecords> {
+    const tx = (await this.open()).transaction(stores, 'readonly');
+    const [documents, canvasItems, chunks, embeddings] = stores.map(name =>
+      tx.objectStore(name).getAll());
+    await committed(tx);
+    return {
+      documents: documents.result, canvasItems: canvasItems.result,
+      chunks: chunks.result, embeddings: embeddings.result,
+    };
   }
 
-  // --- Document Operations ---
+  // Replace only the supplied sources. Delete their previous child records
+  // before inserting new ones. add() rejects collisions with unrelated IDs.
+  async mergeWorkspace(records: WorkspaceRecords): Promise<void> {
+    const tx = (await this.open()).transaction(stores, 'readwrite');
+    const done = committed(tx);
+    const chunks = tx.objectStore('chunks');
+    const vectors = tx.objectStore('embeddings');
+    const insert = () => {
+      for (const doc of records.documents) tx.objectStore('documents').put(doc);
+      for (const card of records.canvasItems) tx.objectStore('canvas_items').put(card);
+      for (const chunk of records.chunks) chunks.add(chunk);
+      for (const vector of records.embeddings) {
+        vectors.add({ ...vector, quantized: new Int8Array(vector.quantized) });
+      }
+    };
+    let pending = records.documents.length * 2;
+    if (!pending) return done;
+    for (const { id } of records.documents) {
+      for (const store of [chunks, vectors]) {
+        const keys = store.index('documentId').getAllKeys(id);
+        keys.onsuccess = () => {
+          for (const key of keys.result) store.delete(key);
+          if (--pending === 0) insert();
+        };
+      }
+    }
+    return done;
+  }
 
-  async saveDocument(doc: ExtractedDocument): Promise<void> {
-    const db = await this.open();
-    return new Promise((resolve, reject) => {
-      const tx = db.transaction('documents', 'readwrite');
-      tx.objectStore('documents').put(doc);
-      tx.oncomplete = () => resolve();
-      tx.onerror = () => reject(tx.error);
-    });
+  async clearWorkspace(): Promise<void> {
+    const names = [...stores, 'snapshots'];
+    const tx = (await this.open()).transaction(names, 'readwrite');
+    for (const name of names) tx.objectStore(name).clear();
+    await committed(tx);
+  }
+
+  async getChunk(id: string): Promise<DocumentChunk | undefined> {
+    const tx = (await this.open()).transaction('chunks', 'readonly');
+    const req = tx.objectStore('chunks').get(id);
+    await committed(tx);
+    return req.result;
   }
 
   async getDocument(id: string): Promise<ExtractedDocument | undefined> {
@@ -101,18 +142,6 @@ export class MeridianDatabase {
     return new Promise((resolve, reject) => {
       const tx = db.transaction('documents', 'readonly');
       const req = tx.objectStore('documents').get(id);
-      req.onsuccess = () => resolve(req.result);
-      req.onerror = () => reject(req.error);
-    });
-  }
-
-  async findDocumentByUrl(url: string): Promise<ExtractedDocument | undefined> {
-    if (!url) return undefined;
-    const db = await this.open();
-    return new Promise((resolve, reject) => {
-      const tx = db.transaction('documents', 'readonly');
-      const index = tx.objectStore('documents').index('sourceUrl');
-      const req = index.get(url);
       req.onsuccess = () => resolve(req.result);
       req.onerror = () => reject(req.error);
     });
@@ -166,20 +195,6 @@ export class MeridianDatabase {
 
   // --- Chunks Operations ---
 
-  async saveChunks(chunks: DocumentChunk[]): Promise<void> {
-    if (chunks.length === 0) return;
-    const db = await this.open();
-    return new Promise((resolve, reject) => {
-      const tx = db.transaction('chunks', 'readwrite');
-      const store = tx.objectStore('chunks');
-      for (const chunk of chunks) {
-        store.put(chunk);
-      }
-      tx.oncomplete = () => resolve();
-      tx.onerror = () => reject(tx.error);
-    });
-  }
-
   async getChunksByDocumentId(documentId: string): Promise<DocumentChunk[]> {
     const db = await this.open();
     return new Promise((resolve, reject) => {
@@ -192,16 +207,6 @@ export class MeridianDatabase {
   }
 
   // --- Canvas Items Operations ---
-
-  async saveCanvasItem(item: CanvasItem): Promise<void> {
-    const db = await this.open();
-    return new Promise((resolve, reject) => {
-      const tx = db.transaction('canvas_items', 'readwrite');
-      tx.objectStore('canvas_items').put(item);
-      tx.oncomplete = () => resolve();
-      tx.onerror = () => reject(tx.error);
-    });
-  }
 
   async listCanvasItems(): Promise<CanvasItem[]> {
     const db = await this.open();
@@ -234,16 +239,6 @@ export class MeridianDatabase {
 
   // --- Quantized Embeddings Operations ---
 
-  async saveQuantizedVector(qv: QuantizedVector): Promise<void> {
-    const db = await this.open();
-    return new Promise((resolve, reject) => {
-      const tx = db.transaction('embeddings', 'readwrite');
-      tx.objectStore('embeddings').put(qv);
-      tx.oncomplete = () => resolve();
-      tx.onerror = () => reject(tx.error);
-    });
-  }
-
   async listQuantizedVectors(): Promise<QuantizedVector[]> {
     const db = await this.open();
     return new Promise((resolve, reject) => {
@@ -260,9 +255,11 @@ export class MeridianDatabase {
     documentsCount: number;
     canvasItemsCount: number;
     embeddingsCount: number;
-    estimatedSavedBytes: number;
+    usage: number | undefined;
+    quota: number | undefined;
   }> {
     const db = await this.open();
+    const { usage, quota } = await navigator.storage.estimate().catch((): StorageEstimate => ({}));
     return new Promise((resolve, reject) => {
       const tx = db.transaction(['documents', 'canvas_items', 'embeddings'], 'readonly');
       const docCountReq = tx.objectStore('documents').count();
@@ -271,15 +268,11 @@ export class MeridianDatabase {
 
       tx.oncomplete = () => {
         const embCount = embCountReq.result;
-        // Each raw float32 vector is 384 * 4 = 1536 bytes.
-        // SQ8 is 384 * 1 + 8 = 392 bytes.
-        // Saved per vector = 1536 - 392 = 1144 bytes (~74.5%).
-        const estimatedSavedBytes = embCount * 1144;
         resolve({
           documentsCount: docCountReq.result,
           canvasItemsCount: canvasCountReq.result,
           embeddingsCount: embCount,
-          estimatedSavedBytes,
+          usage, quota,
         });
       };
       tx.onerror = () => reject(tx.error);

@@ -1,4 +1,4 @@
-import { useRef, useState, useLayoutEffect } from 'react';
+import { useMemo, useRef, useState, useLayoutEffect } from 'react';
 import {
   Pin,
   Link2,
@@ -151,16 +151,118 @@ export function SpatialCanvas({
       };
     });
   }
-  const positions = new Map(
-    items.map((item) => [
-      item.id,
-      preview?.id === item.id ? preview : orient(item.position, view.transpose),
-    ]),
-  );
-  const active = preview?.id ?? hovered ?? focused;
-  const neighbours = new Set(
-    active ? graph.related.get(active)?.map((n) => n.item.id) : [],
-  );
+  // Pan and zoom only change the parent transform. Keep the entire scene
+  // mounted and reuse its elements until the cards, links or selection change.
+  const scene = useMemo(() => {
+    const positions = new Map(
+      items.map((item) => [
+        item.id,
+        preview?.id === item.id
+          ? preview
+          : orient(item.position, view.transpose),
+      ]),
+    );
+    const active = preview?.id ?? hovered ?? focused;
+    const neighbours = new Set(
+      active ? graph.related.get(active)?.map((n) => n.item.id) : [],
+    );
+    return (
+      <>
+        <svg className="topic-lines" aria-hidden="true">
+          {graph.links.map(({ a, b, reason }) => (
+            <path
+              key={JSON.stringify([a, b])}
+              data-direct={reason ? true : undefined}
+              className={active === a || active === b ? 'highlight' : undefined}
+              d={connector(positions.get(a)!, positions.get(b)!)}
+            />
+          ))}
+        </svg>
+        {items.map((item) => {
+          const pos = positions.get(item.id)!;
+          const matches = graph.related.get(item.id) ?? [];
+          const count = matches.length;
+          return (
+            <div
+              key={item.id}
+              className={neighbours.has(item.id) ? 'paper linked' : 'paper'}
+              onPointerEnter={() => setHovered(item.id)}
+              onPointerLeave={() => setHovered(undefined)}
+              onFocus={() => setFocused(item.id)}
+              onBlur={() => setFocused(undefined)}
+              data-card={item.id}
+              style={{
+                left: pos.x,
+                top: pos.y,
+                width,
+                height,
+                zIndex: preview?.id === item.id ? 2 : 1,
+              }}
+            >
+              <button
+                className="read"
+                onKeyDown={(e) => {
+                  const shifts: Record<string, number[]> = {
+                    ArrowLeft: [-16, 0],
+                    ArrowRight: [16, 0],
+                    ArrowUp: [0, -16],
+                    ArrowDown: [0, 16],
+                  };
+                  const delta = shifts[e.key];
+                  if (delta) {
+                    e.preventDefault();
+                    move(item.id, {
+                      x: pos.x + delta[0],
+                      y: pos.y + delta[1],
+                    });
+                  }
+                }}
+                onClick={() => onItemSelect(item)}
+              >
+                <Source kind={item.sourceType} />
+                <strong>{item.title}</strong>
+                <span>{item.excerpt}</span>
+              </button>
+              {count > 0 && (
+                <button
+                  className="related-count"
+                  aria-label={`Related sources for ${item.title} (${count})`}
+                  title={
+                    count === 1
+                      ? matches[0].explanation
+                      : 'Open related sources'
+                  }
+                  onClick={() => onShowRelated(item)}
+                >
+                  <Link2 />
+                  {count}
+                </button>
+              )}
+              <button
+                className="marker"
+                aria-label={(item.pinned ? 'Unpin ' : 'Pin ') + item.title}
+                aria-pressed={item.pinned}
+                onClick={() => onItemPin(item)}
+              >
+                <Pin fill={item.pinned ? 'currentColor' : 'none'} />
+              </button>
+            </div>
+          );
+        })}
+      </>
+    );
+  }, [
+    items,
+    graph,
+    preview,
+    hovered,
+    focused,
+    view.transpose,
+    onItemMove,
+    onItemPin,
+    onItemSelect,
+    onShowRelated,
+  ]);
   return (
     <div
       className="atlas"
@@ -248,87 +350,7 @@ export function SpatialCanvas({
             ')',
         }}
       >
-        <svg className="topic-lines" aria-hidden="true">
-          {graph.links.map(({ a, b, reason }) => (
-            <path
-              key={JSON.stringify([a, b])}
-              data-direct={reason ? true : undefined}
-              className={active === a || active === b ? 'highlight' : undefined}
-              d={connector(positions.get(a)!, positions.get(b)!)}
-            />
-          ))}
-        </svg>
-        {items.map((item) => {
-          const pos = positions.get(item.id)!;
-          const matches = graph.related.get(item.id) ?? [];
-          const count = matches.length;
-          return (
-            <div
-              key={item.id}
-              className={neighbours.has(item.id) ? 'paper linked' : 'paper'}
-              onPointerEnter={() => setHovered(item.id)}
-              onPointerLeave={() => setHovered(undefined)}
-              onFocus={() => setFocused(item.id)}
-              onBlur={() => setFocused(undefined)}
-              data-card={item.id}
-              style={{
-                left: pos.x,
-                top: pos.y,
-                width,
-                height,
-                zIndex: preview?.id === item.id ? 2 : 1,
-              }}
-            >
-              <button
-                className="read"
-                onKeyDown={(e) => {
-                  const shifts: Record<string, number[]> = {
-                    ArrowLeft: [-16, 0],
-                    ArrowRight: [16, 0],
-                    ArrowUp: [0, -16],
-                    ArrowDown: [0, 16],
-                  };
-                  const delta = shifts[e.key];
-                  if (delta) {
-                    e.preventDefault();
-                    move(item.id, {
-                      x: pos.x + delta[0],
-                      y: pos.y + delta[1],
-                    });
-                  }
-                }}
-                onClick={() => onItemSelect(item)}
-              >
-                <Source kind={item.sourceType} />
-                <strong>{item.title}</strong>
-                <span>{item.excerpt}</span>
-              </button>
-              {count > 0 && (
-                <button
-                  className="related-count"
-                  aria-label={`Related sources for ${item.title} (${count})`}
-                  title={
-                    count === 1
-                      ? matches[0].explanation
-                      : 'Open related sources'
-                  }
-                  onClick={() => onShowRelated(item)}
-                >
-                  <Link2 />
-                  {count}
-                </button>
-              )}
-              <button
-                className="marker"
-                aria-label={(item.pinned ? 'Unpin ' : 'Pin ') + item.title}
-                aria-pressed={item.pinned}
-                onClick={() => onItemPin(item)}
-              >
-                <Pin fill={item.pinned ? 'currentColor' : 'none'} />
-              </button>
-            </div>
-          );
-        })}
+        {scene}
       </div>
       <div className="tools">
         <button onClick={() => zoom(0.85)} aria-label="Zoom out">
