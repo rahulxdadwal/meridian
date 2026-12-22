@@ -85,7 +85,7 @@ test('Unit: Token chunker creates sliding-window chunks with overlap', async () 
   expect(chunks[2].wordCount).toBe(188);
 });
 
-test('Unit: SQ8 scalar quantization achieves >74% compression with <0.005 cosine error', async () => {
+test('Unit: SQ8 values fit signed bytes and preserve cosine similarity within 0.005', async () => {
   const dim = 384;
   const rawVector = new Float32Array(dim);
   for (let i = 0; i < dim; i++) {

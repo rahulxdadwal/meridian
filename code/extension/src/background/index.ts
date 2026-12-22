@@ -12,12 +12,12 @@ chrome.action.onClicked.addListener(async () => {
   }
 });
 
-// Robust message listener for tab capture orchestration and cross-origin fetch
+// Fetch only explicitly requested web addresses from the extension.
 chrome.runtime.onMessage.addListener((message: any, _sender, sendResponse) => {
-  if (message.type === 'fetch-url' && typeof message.url === 'string') {
+  if (message.type === 'fetch-url' && typeof message.url === 'string' && /^https?:\/\//i.test(message.url)) {
     const fetchTarget = async () => {
       // If it's a Wikipedia page, prefer the REST API endpoint for cleaner HTML
-      const wikiMatch = message.url.match(/https?:\/\/([a-z0-9_-]+)\.wikipedia\.org\/wiki\/([^#?]+)/i);
+      const wikiMatch = message.url.match(/^https?:\/\/([a-z0-9_-]+)\.wikipedia\.org\/wiki\/([^#?]+)/i);
       let targetUrl = message.url;
       if (wikiMatch) {
         const lang = wikiMatch[1];

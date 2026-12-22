@@ -73,7 +73,8 @@ export function PassageInspector({
 
   const match = useRef<HTMLElement>(null);
   useLayoutEffect(() => {
-    if (activeTab === 'chunks') match.current?.scrollIntoView({ block: 'center' });
+    if (activeTab === 'chunks')
+      match.current?.scrollIntoView({ block: 'center' });
   }, [chunks, activeTab]);
 
   const panel = useRef<HTMLDialogElement>(null);
@@ -227,9 +228,12 @@ export function PassageInspector({
             <DocumentBody doc={doc} title={item.title} />
           ) : chunks.length ? (
             chunks.map((c, i) => (
-              <article className="reading-card passage" key={c.id}
+              <article
+                className="reading-card passage"
+                key={c.id}
                 ref={c.id === matchedChunkId ? match : undefined}
-                aria-current={c.id === matchedChunkId || undefined}>
+                aria-current={c.id === matchedChunkId || undefined}
+              >
                 <small>
                   {c.id === matchedChunkId && 'Search match · '}Passage {i + 1}
                   {c.page ? ' / Page ' + c.page : ''}

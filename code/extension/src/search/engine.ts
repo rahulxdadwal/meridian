@@ -10,7 +10,7 @@ export interface SearchOptions {
 export class VectorSearchEngine {
   async search(
     queryVector: Float32Array,
-    options: SearchOptions = {}
+    options: SearchOptions = {},
   ): Promise<{ results: SearchResult[]; searchLatencyMs: number }> {
     const start = performance.now();
     const topK = options.topK ?? 10;
@@ -38,19 +38,29 @@ export class VectorSearchEngine {
       .slice(0, topK);
 
     // Only read the winning documents and their exact passages, in parallel.
-    const matches = await Promise.all(sortedEntries.map(async ([id, { score, chunkId }]) => {
-      const [doc, chunk] = await Promise.all([
-        db.getDocument(id), chunkId ? db.getChunk(chunkId) : undefined,
-      ]);
-      if (!doc || (chunkId && chunk?.documentId !== id)) return;
-      const match: SearchResult = {
-        documentId: id, title: doc.title, sourceUrl: doc.sourceUrl,
-        sourceType: doc.sourceType, score, chunkId, heading: chunk?.heading,
-        bestChunkText: chunk?.text ?? doc.text.slice(0, 200),
-      };
-      return match;
-    }));
-    const results = matches.filter((result): result is SearchResult => !!result);
+    const matches = await Promise.all(
+      sortedEntries.map(async ([id, { score, chunkId }]) => {
+        const [doc, chunk] = await Promise.all([
+          db.getDocument(id),
+          chunkId ? db.getChunk(chunkId) : undefined,
+        ]);
+        if (!doc || (chunkId && chunk?.documentId !== id)) return;
+        const match: SearchResult = {
+          documentId: id,
+          title: doc.title,
+          sourceUrl: doc.sourceUrl,
+          sourceType: doc.sourceType,
+          score,
+          chunkId,
+          heading: chunk?.heading,
+          bestChunkText: chunk?.text ?? doc.text.slice(0, 200),
+        };
+        return match;
+      }),
+    );
+    const results = matches.filter(
+      (result): result is SearchResult => !!result,
+    );
 
     const searchLatencyMs = performance.now() - start;
     return { results, searchLatencyMs };

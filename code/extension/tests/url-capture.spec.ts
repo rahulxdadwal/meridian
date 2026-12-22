@@ -57,7 +57,7 @@ test('URL Ingestion: Wikipedia URL capture extracts content and creates spatial 
 
     // Paste Wikipedia URL into Ingestion Station input
     const targetUrl = 'https://en.wikipedia.org/wiki/Deputy_Chief_of_the_Army_Staff_(India)';
-    const urlInput = page.getByPlaceholder('Paste webpage URL (e.g. https://en.wikipedia.org/...) or leave blank to capture active tab');
+    const urlInput = page.getByRole('textbox', { name: 'Web address' });
     await urlInput.fill(targetUrl);
 
     // Click "Capture from URL"

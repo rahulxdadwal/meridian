@@ -1,20 +1,21 @@
 # Meridian
 
-[Meridian v1.1.0](https://github.com/rahulxdadwal/meridian/releases/tag/v1.1.0) · [Portfolio case study](https://rahulxdadwal.github.io/portfolio/meridian.html)
+[Meridian v1.2.0](https://github.com/rahulxdadwal/meridian/releases/tag/v1.2.0) · [Portfolio case study](https://rahulxdadwal.github.io/portfolio/meridian.html)
 
 **Search your saved research by meaning, then explore related sources on a map.**
 
 Meridian is a Chrome extension for the moment you remember an idea but forget which paper or tab it came from. It indexes webpages, PDFs, Markdown and snippets on your device. You can search saved material offline without an account or API key.
 
-**[Download v1.1.0 for Chrome](https://github.com/rahulxdadwal/meridian/releases/download/v1.1.0/meridian-v1.1.0.zip)** · [Installation](#install-in-chrome) · [Build from source](#build-from-source)
+**[Download v1.2.0 for Chrome](https://github.com/rahulxdadwal/meridian/releases/download/v1.2.0/meridian-v1.2.0.zip)** · [Installation](#install-in-chrome) · [Build from source](#build-from-source)
 
-![Meridian v1.1.0 spatial map with four research notes and controls to reorganize, zoom and reset the view.](assets/meridian-map.png)
+![Earlier Meridian spatial map with four research notes and controls to reorganize, zoom and reset the view.](assets/meridian-map.png)
 
-### What changed in v1.1.0
+### What changed in v1.2.0
 
-- **PDF import** reads compressed PDFs locally and preserves page references.
-- **Reorganize Map** uses UMAP for four or more sources and keeps pinned cards in place.
-- **Storage cleanup** removes unpinned previews older than seven days when you open the workspace.
+- **Save a page without switching tabs.** Right-click a page and choose **Save page to Meridian map**.
+- **Follow related sources.** Select the link count on a map card to see which sources connect and why. Use **Broad**, **Balanced** or **Strong** to filter topic matches.
+- **Jump to a matching passage.** Open a Deep Focus search result to read the relevant passage in context.
+- **Search older workspaces.** If a restored backup lacks a search index, choose **Import & export** and then **Rebuild search index**.
 
 ## From a question to a source
 
@@ -24,7 +25,7 @@ Meridian is a Chrome extension for the moment you remember an idea but forget wh
 
 ## Install in Chrome
 
-1. Download and extract **[meridian-v1.1.0.zip](https://github.com/rahulxdadwal/meridian/releases/download/v1.1.0/meridian-v1.1.0.zip)**. Keep the extracted folder somewhere permanent.
+1. Download and extract **[meridian-v1.2.0.zip](https://github.com/rahulxdadwal/meridian/releases/download/v1.2.0/meridian-v1.2.0.zip)**. Keep the extracted folder somewhere permanent.
 2. Open `chrome://extensions` and turn on **Developer mode**.
 3. Click **Load unpacked** and choose the folder containing `manifest.json`.
 4. Open **Meridian** from Chrome’s Extensions menu.
@@ -34,11 +35,11 @@ Meridian is a Chrome extension for the moment you remember an idea but forget wh
 
 ## Try a search
 
-In **Ingestion Station**, choose **Markdown Document** and **Deep Focus Mode**. Give the note the title *Network partitions*, paste the following text and click **Ingest Document**.
+Click **Add source**, then choose **Markdown Document** and **Deep Focus**. Give the note the title *Network partitions*, paste the following text and click **Save source**.
 
 > A partition can isolate the old leader from its followers. Only the majority side can safely elect a replacement.
 
-Open **Intent Search** and ask *How does a cluster choose a new leader after a failure?* Select the result to inspect the saved passage. The cosine score measures similarity to your query. It doesn’t tell you whether the passage is correct.
+In the search box, ask *How does a cluster choose a new leader after a failure?* Select the result to inspect the saved passage. The cosine score measures similarity to your query. It doesn’t tell you whether the passage is correct.
 
 | What you’re saving | Mode | How Meridian searches |
 | --- | --- | --- |
@@ -47,11 +48,11 @@ Open **Intent Search** and ask *How does a cluster choose a new leader after a f
 
 ![The Network partitions result open in the passage inspector beside the search results.](assets/meridian-detail.png)
 
-Use **Structured Blocks** to read the extracted text or **Deep Focus Chunks** to see the passages indexed for search. Select **Pin Card** to keep the source in place on the map.
+Use **Document** to read the extracted text or **Passages** to see the passages indexed for search. Select the pin on a card to keep the source in place on the map.
 
 ## Explore the map
 
-Add a few more sources and select **Reorganize Map**. With four or more cards, Meridian uses UMAP to place related sources near one another. Drag a card to move it, pin it to keep its position, or click it to inspect the source.
+Add a few more sources and select **Reorganize map**. With four or more cards, Meridian uses UMAP to place related sources near one another. Drag a card to move it, pin it to keep its position, or click it to inspect the source.
 
 <details>
 <summary>View the spatial map and card library for the sample workspace</summary>
@@ -64,7 +65,7 @@ Add a few more sources and select **Reorganize Map**. With four or more cards, M
 
 - **Network access.** The release includes the embedding model and runtime. Search and local file imports work offline. Fetching a new web address requires a connection.
 - **PDFs.** Meridian extracts selectable text and keeps page references. Run OCR on image-only scans before importing them.
-- **Backups.** In **Export & Storage**, choose **Export Workspace JSON** for a restorable copy or **Export Standalone HTML Archive** for offline reading. Back up before clearing extension data or uninstalling.
+- **Backups.** In **Import & export**, choose **Export Workspace JSON** for a restorable copy or **Export Standalone HTML Archive** for offline reading. Back up before clearing extension data or uninstalling.
 - **Preview cleanup.** Opening the workspace removes unpinned previews older than seven days. Saved text and embeddings remain available.
 
 ## Build from source
@@ -90,7 +91,7 @@ npm run browser:install
 npm test
 ```
 
-The test command verifies model files, checks TypeScript, builds the extension and runs Playwright. [All 12 tests](code/extension/tests/) passed for v1.1.0, including an offline workflow that imports a PDF, reloads the workspace, searches it and exports JSON.
+The test command verifies model files, checks TypeScript, builds the extension and runs Playwright. The [test suite](code/extension/tests/) covers offline PDF import, passage search, map navigation, backup validation and index rebuilding.
 
 ### Source guide
 

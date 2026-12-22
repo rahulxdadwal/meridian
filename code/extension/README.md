@@ -32,6 +32,18 @@ Meridian checks existing and new sources locally. New web captures keep lookup k
 
 PDF.js runs locally. The layout worker uses UMAP for four or more cards and circular placement for smaller sets, followed by spring relaxation. On startup, Meridian removes unpinned previews older than seven days from OPFS and IndexedDB. This leaves document text and embeddings intact.
 
+## Upgrading and recovering a workspace
+
+Keep a JSON backup before changing versions. After upgrading from a word-based index, choose **Import & export → Rebuild search index** once. Meridian reads the saved text locally and keeps the original cards, pins and indexing modes. Leave the workspace open until the rebuild finishes. The previous index stays available until the replacement commits.
+
+- **Capture** uses an exact matching open tab for a pasted address. Otherwise Meridian fetches the address. When you save a page manually a second time, confirm to update it or cancel to keep the previous copy. Quick capture skips existing pages.
+- **Deep Focus** uses up to 256 MiniLM tokens per passage and overlaps by up to 50 tokens within a block. Lightweight combines the passage vectors into one normalized vector. Longer sources can take more time to index.
+- **JSON import** validates the bundle before writing. The import replaces matching document IDs and their index entries together. Other sources remain. Preview images stay local and are excluded from backups.
+- **HTML archives** contain the saved document text and map. They work without JavaScript. Treat both export formats as private files.
+- **Delete workspace data** removes all saved sources, indexes and previews, including pinned previews. Removing old previews alone keeps pinned previews and all saved text.
+
 ## Verification
 
 Run `npm run browser:install` once and then `npm test`. This verifies the assets, type-checks the extension, builds the production bundle and runs Playwright. The offline PDF workflow covers import, reload, semantic search and JSON export. URL capture requires network access for uncached pages.
+
+Run `npm run benchmark` to measure a synthetic workspace of 200 cards and 2,000 passages in a disposable offline Chromium profile. The median of 11 retrievals excludes query inference. The frame rate samples animation callbacks during simulated zoom. Storage measurements compare signed-byte component arrays with Float32 arrays and exclude metadata, text, model files and database overhead.

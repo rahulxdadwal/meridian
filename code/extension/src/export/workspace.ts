@@ -6,6 +6,7 @@ export interface MeridianWorkspaceBundle {
   schemaVersion: '1.0.0';
   exportedAt: number;
   generator: string;
+  unindexedIds?: string[];
   documents: ExtractedDocument[];
   chunks: DocumentChunk[];
   canvasItems: CanvasItem[];
@@ -17,11 +18,13 @@ export interface MeridianWorkspaceBundle {
  */
 export async function exportWorkspaceJson(): Promise<string> {
   const records = await db.readWorkspace();
+  const indexed = new Set(records.embeddings.map(v => v.documentId));
   const bundle: MeridianWorkspaceBundle = {
     schemaVersion: '1.0.0',
     exportedAt: Date.now(),
-    generator: 'Meridian Latent Cartographer v1.1.0',
+    generator: 'Meridian ' + chrome.runtime.getManifest().version,
     ...records,
+    unindexedIds: records.documents.map(doc => doc.id).filter(id => !indexed.has(id)),
     embeddings: records.embeddings.map(v => ({ ...v, quantized: Array.from(v.quantized) })),
   };
 
@@ -35,15 +38,13 @@ export async function exportWorkspaceJson(): Promise<string> {
  */
 export async function importWorkspaceJson(rawJson: string): Promise<{
   documentsRestored: number;
-  itemsRestored: number;
-  embeddingsRestored: number;
+  needsIndex: boolean;
 }> {
   const bundle = parseWorkspace(rawJson);
   await withWorkspaceLock(() => db.mergeWorkspace(bundle));
   return {
     documentsRestored: bundle.documents.length,
-    itemsRestored: bundle.canvasItems.length,
-    embeddingsRestored: bundle.embeddings?.length ?? 0,
+    needsIndex: new Set(bundle.embeddings.map(v => v.documentId)).size < bundle.documents.length,
   };
 }
 
@@ -86,7 +87,7 @@ small{color:#676f4b;display:block;margin:.4rem 0}
 strong,span{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow:hidden}
 strong{font-size:1.15rem}span{font-size:.88rem}p{white-space:pre-wrap}
 </style></head><body>
-<header id="map"><h1>Meridian research archive</h1>${canvasItems.length} saved sources</header>
+<header id="map"><h1>Meridian research archive</h1>${canvasItems.length} saved ${canvasItems.length === 1 ? "source" : "sources"}</header>
 <nav aria-label="Research map">${cards}</nav>
 <main>${reading}</main></body></html>`;
 

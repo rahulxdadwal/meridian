@@ -62,6 +62,15 @@ test('context-menu save indexes the clicked tab with the map closed or open, wit
     await expect(cards).toHaveCount(1);
     await expect(cards.first()).toContainText('Weather');
     await expect(cards.first()).toContainText('Satellite instruments');
+    // The active page was visible throughout this capture. Verify the actual
+    // file format rather than relying on the extension of the saved file.
+    const preview = await map.evaluate(async (id) => {
+      const root = await navigator.storage.getDirectory();
+      const dir = await root.getDirectoryHandle('snapshots');
+      const file = await (await dir.getFileHandle(id + '.webp')).getFile();
+      return file.slice(8, 12).text();
+    }, await cards.first().getAttribute('data-card'));
+    expect(preview).toBe('WEBP');
     await save();
     await expect(status).toHaveText('Already on your Meridian map', {
       timeout: 5000,

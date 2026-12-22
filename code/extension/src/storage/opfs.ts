@@ -101,6 +101,8 @@ export class SnapshotStore {
     return new Promise((resolve, reject) => {
       const tx = db.transaction('snapshots', 'readonly');
       const req = tx.objectStore('snapshots').get(id);
+      tx.oncomplete = () => db.close();
+      tx.onabort = () => db.close();
       req.onsuccess = () => {
         const record = req.result as StoredSnapshot | undefined;
         resolve(record?.dataUrl);

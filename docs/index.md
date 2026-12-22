@@ -10,11 +10,11 @@
 [![License: MIT](https://img.shields.io/badge/License-MIT-green.svg?style=flat-square)](https://github.com/rahulxdadwal/UCS503p-202627-MERIDIAN/blob/master/LICENSE)
 [![Institution](https://img.shields.io/badge/TIET-UCS503P%20Software%20Engineering-crimson?style=flat-square)](https://www.thapar.edu/)
 
-## Meridian v1.1.0
+## Meridian v1.2.0
 
-[Download Meridian v1.1.0 for Chrome](https://github.com/rahulxdadwal/UCS503p-202627-MERIDIAN/releases/download/v1.1.0/meridian-v1.1.0.zip). Extract the ZIP, open `chrome://extensions`, enable **Developer mode**, choose **Load unpacked** and select the folder containing `manifest.json`.
+[Download Meridian v1.2.0 for Chrome](https://github.com/rahulxdadwal/meridian/releases/download/v1.2.0/meridian-v1.2.0.zip). Extract the ZIP, open `chrome://extensions`, enable **Developer mode**, choose **Load unpacked** and select the folder containing `manifest.json`.
 
-PDF.js reads compressed PDFs locally and preserves page numbers. Scans need OCR first. UMAP organizes maps with four or more cards. Opening the workspace clears unpinned previews older than seven days.
+Right-click a page and choose **Save page to Meridian map**. Open the map to follow links between related sources or search for a passage. If an older backup has no search index, open **Import & export** and select **Rebuild search index**.
 
 ---
 

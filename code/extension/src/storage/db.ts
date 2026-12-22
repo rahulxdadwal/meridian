@@ -123,6 +123,17 @@ export class MeridianDatabase {
     return done;
   }
 
+  async replaceIndex(chunks: DocumentChunk[], vectors: QuantizedVector[]) {
+    const tx = (await this.open()).transaction(['chunks', 'embeddings'], 'readwrite');
+    const passages = tx.objectStore('chunks');
+    const embeddings = tx.objectStore('embeddings');
+    passages.clear();
+    embeddings.clear();
+    for (const chunk of chunks) passages.add(chunk);
+    for (const v of vectors) embeddings.add({ ...v, quantized: new Int8Array(v.quantized) });
+    await committed(tx);
+  }
+
   async clearWorkspace(): Promise<void> {
     const names = [...stores, 'snapshots'];
     const tx = (await this.open()).transaction(names, 'readwrite');

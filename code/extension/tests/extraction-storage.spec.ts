@@ -3,7 +3,7 @@ import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { resolve, join } from 'node:path';
 
-test('Milestone 2 & 3: Extraction, SQ8 persistence, and sub-20ms cosine search', async () => {
+test('Extraction, SQ8 persistence, and cosine ranking', async () => {
   const profile = await mkdtemp(join(tmpdir(), 'meridian-m2-'));
   const extensionPath = resolve('dist');
   const context = await chromium.launchPersistentContext(profile, {

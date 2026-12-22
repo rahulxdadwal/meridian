@@ -26,7 +26,7 @@ import { db, snapshotStore } from '../storage';
 import { sourceUrl } from '../shared/source-url';
 import { capturePreview } from '../shared/preview';
 import { withWorkspaceLock } from '../storage/db';
-import { matchingPage, saveSource } from '../storage/save-source';
+import { matchingPage, rebuildIndex, saveSource } from '../storage/save-source';
 import { searchEngine } from '../search';
 import {
   exportStandaloneHtml,
@@ -143,16 +143,11 @@ export function App() {
       setCanvasItems(items);
       // Use the persisted pin state before React renders the first set of cards.
       if (cleanup) {
-        const pinned = new Set(
-          items.filter((item) => item.pinned).map((item) => item.id),
+        await purgePreviews().catch(() =>
+          setCaptureStatus(
+            'Preview cleanup failed. Retry from storage settings.',
+          ),
         );
-        await snapshotStore
-          .purgeOldSnapshots(pinned)
-          .catch(() =>
-            setCaptureStatus(
-              'Preview cleanup failed. Retry from storage settings.',
-            ),
-          );
       }
       const currentStats = await db.getStorageStats();
       setStats(currentStats);
@@ -254,22 +249,33 @@ export function App() {
   ) {
     if (!client.current) throw new Error('Embedding engine client not ready.');
 
-    const previous = doc.sourceType === 'webpage'
-      ? matchingPage(await db.listCanvasItems(), doc.sourceUrl) : undefined;
-    if (previous && !window.confirm(
-      'This page is already saved. Update its content and search index? Its position and pin will be kept.',
-    )) {
+    const previous =
+      doc.sourceType === 'webpage'
+        ? matchingPage(await db.listCanvasItems(), doc.sourceUrl)
+        : undefined;
+    if (
+      previous &&
+      !window.confirm(
+        'This page is already saved. Update its content and search index? Its position and pin will be kept.',
+      )
+    ) {
       setCaptureStatus('Already on your map. The saved page is unchanged.');
       return false;
     }
-    const outcome = await saveSource(client.current, doc, mode, snapshotUrl, previous?.id);
+    const outcome = await saveSource(
+      client.current,
+      doc,
+      mode,
+      snapshotUrl,
+      previous?.id,
+    );
     if (outcome === 'duplicate') {
       setCaptureStatus('This page is already on your map.');
       await refreshWorkspace();
       return false;
     }
     if (previous) resetResults();
-    setIndexRevision(n => n + 1);
+    setIndexRevision((n) => n + 1);
     await refreshWorkspace();
     return true;
   }
@@ -293,12 +299,13 @@ export function App() {
       } else if (importType === 'snippet') {
         doc = extractSnippet(importContent, {
           title: importTitle || undefined,
+          sourceUrl: importUrl.trim() || undefined,
         });
       } else {
         throw new Error('Please select a PDF file using the file selector.');
       }
 
-      if (!await processAndSaveDocument(doc, undefined, importMode)) return;
+      if (!(await processAndSaveDocument(doc, undefined, importMode))) return;
       setCaptureStatus(
         `Successfully saved "${doc.title}" to Meridian workspace.`,
       );
@@ -328,7 +335,7 @@ export function App() {
         sourceUrl: file.name,
       });
 
-      if (!await processAndSaveDocument(doc, undefined, importMode)) return;
+      if (!(await processAndSaveDocument(doc, undefined, importMode))) return;
       setCaptureStatus(
         `Successfully parsed PDF "${doc.title}" (${doc.blocks.length} blocks).`,
       );
@@ -356,7 +363,7 @@ export function App() {
 
     // 1. Wikipedia REST API optimization (open CORS with access-control-allow-origin: *)
     const wikiMatch = url.match(
-      /https?:\/\/([a-z0-9_-]+)\.wikipedia\.org\/wiki\/([^#?]+)/i,
+      /^https?:\/\/([a-z0-9_-]+)\.wikipedia\.org\/wiki\/([^#?]+)/i,
     );
     if (wikiMatch) {
       const lang = wikiMatch[1];
@@ -412,11 +419,13 @@ export function App() {
   }
 
   async function captureTargetTabDirectly(requestedUrl?: string) {
-    const key = sourceUrl(requestedUrl)?.href;
+    // A pasted address must identify this exact tab. Topic and duplicate
+    // matching can be more permissive about tracking parameters and anchors.
+    const key = requestedUrl ? new URL(requestedUrl).href : undefined;
     const tabs = await chrome.tabs.query({ currentWindow: true });
-    const candidates = tabs.filter(tab => {
+    const candidates = tabs.filter((tab) => {
       const url = sourceUrl(tab.url);
-      return tab.id != null && url && (!key || key === url.href);
+      return tab.id != null && url && (!key || key === tab.url);
     });
     candidates.sort((a, b) => (b.lastAccessed ?? 0) - (a.lastAccessed ?? 0));
     const target = candidates[0];
@@ -446,19 +455,36 @@ export function App() {
         url = 'https://' + url;
       }
       if (url && !sourceUrl(url)) throw new Error('Enter a valid web address.');
-      let capturedData = await captureTargetTabDirectly(url).catch(() => undefined);
+      let capturedData = await captureTargetTabDirectly(url).catch(
+        () => undefined,
+      );
       if (!capturedData) {
-        if (!url) throw new Error('No accessible web page found. Open a page or paste its address.');
+        if (!url)
+          throw new Error(
+            'No accessible web page found. Open a page or paste its address.',
+          );
         setCaptureStatus('Fetching content from ' + url + '…');
         const { html, title } = await fetchWebpageHtml(url);
-        capturedData = { html, title: title || url, url, snapshotUrl: undefined };
+        capturedData = {
+          html,
+          title: title || url,
+          url,
+          snapshotUrl: undefined,
+        };
       }
       const doc = extractWebpageFromHtml(capturedData.html, {
         url: capturedData.url,
         fallbackTitle: capturedData.title,
       });
 
-      if (!await processAndSaveDocument(doc, capturedData.snapshotUrl, importMode)) return;
+      if (
+        !(await processAndSaveDocument(
+          doc,
+          capturedData.snapshotUrl,
+          importMode,
+        ))
+      )
+        return;
       setCaptureStatus(`Successfully captured and indexed "${doc.title}"`);
       setCaptureUrl('');
     } catch (err) {
@@ -491,7 +517,9 @@ export function App() {
   }
 
   async function togglePin(item: CanvasItem) {
-    await db.updateCanvasItem(item.id, { pinned: !item.pinned });
+    await withWorkspaceLock(() =>
+      db.updateCanvasItem(item.id, { pinned: !item.pinned }),
+    );
     await refreshWorkspace();
   }
 
@@ -510,7 +538,12 @@ export function App() {
   }
 
   async function clearWorkspace() {
-    if (!window.confirm('Delete all sources, indexed passages and previews? This cannot be undone.')) return;
+    if (
+      !window.confirm(
+        'Delete all sources, indexed passages and previews? This cannot be undone.',
+      )
+    )
+      return;
     setBusy(true);
     try {
       await withWorkspaceLock(async () => {
@@ -543,7 +576,10 @@ export function App() {
       resetResults();
       setIndexRevision((n) => n + 1);
       setCaptureStatus(
-        `Restored ${res.documentsRestored} documents, ${res.itemsRestored} cards, and ${res.embeddingsRestored} vectors!`,
+        `Restored ${res.documentsRestored} ${res.documentsRestored === 1 ? 'document' : 'documents'}.` +
+          (res.needsIndex
+            ? ' Rebuild the search index to include sources without vectors.'
+            : ''),
       );
       await refreshWorkspace();
     } catch (err) {
@@ -556,16 +592,56 @@ export function App() {
     }
   }
 
+  async function handleRebuild() {
+    if (!client.current || busy) return;
+    setBusy(true);
+    setError('');
+    try {
+      await rebuildIndex(client.current, setCaptureStatus);
+      resetResults();
+      setIndexRevision((n) => n + 1);
+      await refreshWorkspace();
+      setCaptureStatus(
+        'Search index rebuilt. Your map and pins are unchanged.',
+      );
+    } catch (err) {
+      setCaptureStatus('');
+      setError(
+        'Rebuild failed. Your previous index is intact. ' +
+          (err instanceof Error ? err.message : ''),
+      );
+    } finally {
+      setBusy(false);
+    }
+  }
+
   async function handlePurgeSnapshots() {
-    const pinnedIds = new Set(
-      canvasItems.filter((i) => i.pinned).map((i) => i.id),
-    );
-    const count = await snapshotStore.purgeOldSnapshots(
-      pinnedIds,
-      7 * 24 * 60 * 60 * 1000,
-    );
-    await refreshWorkspace();
-    setCaptureStatus(`Purged ${count} unpinned snapshots older than 7 days.`);
+    try {
+      const count = await purgePreviews();
+      await refreshWorkspace();
+      setCaptureStatus(`Removed ${count} unpinned previews older than 7 days.`);
+    } catch {
+      setError('Could not remove old previews. Try again.');
+    }
+  }
+
+  async function purgePreviews() {
+    return withWorkspaceLock(async () => {
+      const cards = await db.listCanvasItems();
+      return snapshotStore.purgeOldSnapshots(
+        new Set(cards.filter((i) => i.pinned).map((i) => i.id)),
+      );
+    });
+  }
+
+  async function downloadWorkspace(exportFile: () => Promise<string>) {
+    try {
+      await exportFile();
+    } catch {
+      setError(
+        'Could not create the file. Check available storage and try again.',
+      );
+    }
   }
 
   const [page, setPage] = useState('canvas');
@@ -928,7 +1004,11 @@ export function App() {
                         const matchItem = canvasItems.find(
                           (i) => i.id === res.documentId,
                         );
-                        if (matchItem) setSelectedItem({ ...matchItem, chunkId: res.chunkId });
+                        if (matchItem)
+                          setSelectedItem({
+                            ...matchItem,
+                            chunkId: res.chunkId,
+                          });
                       }}
                     >
                       <div className="card-header">
@@ -986,7 +1066,7 @@ export function App() {
               >
                 <input
                   type="text"
-                  placeholder="Paste webpage URL (e.g. https://en.wikipedia.org/...) or leave blank to capture active tab"
+                  placeholder="https://example.org/article"
                   id="capture-url"
                   value={captureUrl}
                   onChange={(e) => setCaptureUrl(e.target.value)}
@@ -1038,12 +1118,8 @@ export function App() {
                       setImportMode(e.target.value as 'lightweight' | 'deep')
                     }
                   >
-                    <option value="lightweight">
-                      Lightweight — search by document
-                    </option>
-                    <option value="deep">
-                      Deep Focus — search individual passages
-                    </option>
+                    <option value="lightweight">Lightweight · Document</option>
+                    <option value="deep">Deep Focus · Passages</option>
                   </select>
                 </div>
               </div>
@@ -1114,8 +1190,9 @@ export function App() {
             <div className="sheet">
               <h2 id="export-heading">Import &amp; export</h2>
               <p className="hint">
-                Export your spatial map as a portable JSON bundle or a
-                standalone self-contained HTML archive.
+                Back up your sources and map as JSON, or save a copy for offline
+                reading as HTML. Importing JSON updates matching source IDs and
+                keeps other sources.
               </p>
 
               <div
@@ -1127,14 +1204,22 @@ export function App() {
                 }}
               >
                 <div>
-                  <h3>Workspace files</h3>
+                  <h3 style={{ marginBottom: 12 }}>Workspace files</h3>
                   <div
                     style={{ display: 'flex', gap: '12px', flexWrap: 'wrap' }}
                   >
-                    <button onClick={() => void exportWorkspaceJson()}>
+                    <button
+                      onClick={() =>
+                        void downloadWorkspace(exportWorkspaceJson)
+                      }
+                    >
                       Export Workspace JSON
                     </button>
-                    <button onClick={() => void exportStandaloneHtml()}>
+                    <button
+                      onClick={() =>
+                        void downloadWorkspace(exportStandaloneHtml)
+                      }
+                    >
                       Export Standalone HTML Archive
                     </button>
                     <label
@@ -1164,20 +1249,29 @@ export function App() {
                 <div>
                   <h3>Local storage</h3>
                   <p className="hint">
-                    {stats.documentsCount} sources, {stats.embeddingsCount}{' '}
-                    vectors.{' '}
-                    {stats.usage != null && stats.quota != null &&
+                    {stats.documentsCount}{' '}
+                    {stats.documentsCount === 1 ? 'source' : 'sources'},{' '}
+                    {stats.embeddingsCount}{' '}
+                    {stats.embeddingsCount === 1 ? 'vector' : 'vectors'}.{' '}
+                    {stats.usage != null &&
+                      stats.quota != null &&
                       `Using about ${(stats.usage / 1048576).toFixed(2)} MB of ${(stats.quota / 1073741824).toFixed(1)} GB of local storage. `}
-                    Unpinned{' '}
-                    previews older than 7 days are removed when the workspace
-                    opens. Pinned previews are kept.
+                    Unpinned previews older than 7 days are removed when the
+                    workspace opens. Pinned previews are kept.
                   </p>
                   <div style={{ display: 'flex', gap: '12px' }}>
                     <button
+                      disabled={busy || !canvasItems.length}
+                      onClick={() => void handleRebuild()}
+                    >
+                      Rebuild search index
+                    </button>
+                    <button
                       className="secondary"
+                      disabled={busy}
                       onClick={() => void handlePurgeSnapshots()}
                     >
-                      Purge Unpinned Snapshots (7 days)
+                      Remove old previews
                     </button>
                     <button
                       className="danger"

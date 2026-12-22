@@ -3,6 +3,7 @@ import type { ExtractedDocument } from '../shared/contracts';
 export interface SnippetExtractionOptions {
   id?: string;
   title?: string;
+  sourceUrl?: string;
   language?: string;
 }
 
@@ -20,6 +21,7 @@ export function extractSnippet(
   return {
     id,
     sourceType: 'snippet',
+    sourceUrl: options.sourceUrl,
     title,
     text: content,
     blocks: [
