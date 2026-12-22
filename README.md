@@ -8,7 +8,7 @@ Meridian is a Chrome extension for the moment you remember an idea but forget wh
 
 **[Download v1.2.0 for Chrome](https://github.com/rahulxdadwal/meridian/releases/download/v1.2.0/meridian-v1.2.0.zip)** · [Installation](#install-in-chrome) · [Build from source](#build-from-source)
 
-![Earlier Meridian spatial map with four research notes and controls to reorganize, zoom and reset the view.](assets/meridian-map.png)
+![Meridian research map with Network partitions pinned and linked to Replication logs and Leader elections. Vector search sits apart.](assets/v1.2.0/map.png)
 
 ### What changed in v1.2.0
 
@@ -19,7 +19,7 @@ Meridian is a Chrome extension for the moment you remember an idea but forget wh
 
 ## From a question to a source
 
-![Meridian ranks Network partitions, Replication logs and Leader elections for a question about replacing a failed leader.](assets/semantic-search.png)
+![Search results for “How does a cluster choose a new leader after a failure?” rank Network partitions first, followed by Replication logs and Leader elections.](assets/v1.2.0/search.png)
 
 *In this four-note workspace, the top match describes how a majority can elect a replacement. The passage never uses the words “cluster” or “failure” from the query.*
 
@@ -46,7 +46,7 @@ In the search box, ask *How does a cluster choose a new leader after a failure?*
 | Short notes, snippets or bookmarks | Lightweight | Compares your query with a single vector representing each document. |
 | Papers, articles or long notes | Deep Focus | Searches overlapping passages so a relevant section can surface even when the rest of the document covers other topics. |
 
-![The Network partitions result open in the passage inspector beside the search results.](assets/meridian-detail.png)
+![The Passages tab highlights the matching sentence about how a majority can elect a replacement.](assets/v1.2.0/passage.png)
 
 Use **Document** to read the extracted text or **Passages** to see the passages indexed for search. Select the pin on a card to keep the source in place on the map.
 
@@ -55,9 +55,11 @@ Use **Document** to read the extracted text or **Passages** to see the passages 
 Add a few more sources and select **Reorganize map**. With four or more cards, Meridian uses UMAP to place related sources near one another. Drag a card to move it, pin it to keep its position, or click it to inspect the source.
 
 <details>
-<summary>View the spatial map and card library for the sample workspace</summary>
+<summary>See which notes connect to Network partitions</summary>
 
-![Four Markdown cards on a spatial map, with Pin, Inspect and Delete controls in the library below.](assets/spatial-map.png)
+Choose **Broad** from the map’s link count, then select the link count on *Network partitions* to see its two related notes.
+
+![The Related tab for Network partitions shows Replication logs and Leader elections with their topic similarity scores.](assets/v1.2.0/related.png)
 
 </details>
 
